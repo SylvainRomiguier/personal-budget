@@ -1,0 +1,27 @@
+{
+  "name": "@personal-budget/backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Backend hexagonal : Fastify + SQLite (better-sqlite3), domaine pur",
+  "main": "src/main.ts",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "better-sqlite3": "^13.0.0",
+    "fastify": "^5.0.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0",
+    "@types/node": "^26.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^5.0.0"
+  }
+}

@@ -1,0 +1,72 @@
+/**
+ * Validation des payloads API — schémas Zod (FR : 400 sur payload invalide).
+ */
+import { z } from 'zod';
+import { InvalidInputError } from '../../domain/errors.js';
+
+export class ZodValidationError extends InvalidInputError {
+  constructor(public readonly field: string, message: string) {
+    super(message);
+    this.name = 'ZodValidationError';
+  }
+}
+
+export const createAccountSchema = z.object({
+  name: z.string().trim().min(1, 'Le nom du compte est requis'),
+  opening_balance_mins: z.number().int().optional(),
+});
+
+export const patchAccountSchema = z.object({
+  name: z.string().trim().min(1).optional(),
+  opening_balance_mins: z.number().int().optional(),
+});
+
+export const patchNameSchema = z.object({
+  name: z.string().trim().min(1, 'Le nom est requis'),
+});
+
+export const createGroupSchema = z.object({
+  name: z.string().trim().min(1, 'Le nom du groupe est requis'),
+});
+
+export const createCategorySchema = z.object({
+  group_id: z.string().min(1),
+  name: z.string().trim().min(1, 'Le nom de l\'enveloppe est requis'),
+});
+
+export const transactionTypeSchema = z.enum(['expense', 'income', 'transfer']);
+
+export const createTransactionSchema = z.object({
+  account_id: z.string().min(1),
+  category_id: z.string().min(1).nullish(),
+  transfer_account_id: z.string().min(1).nullish(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide (YYYY-MM-DD attendu)'),
+  amount_mins: z.number().int().positive('amount_mins doit être un entier positif'),
+  type: transactionTypeSchema,
+  note: z.string().nullish(),
+});
+
+export const patchTransactionSchema = createTransactionSchema.partial();
+
+export const allocationsSchema = z.object({
+  allocations: z.array(
+    z.object({
+      category_id: z.string().min(1),
+      allocated_mins: z.number().int(),
+    }),
+  ),
+});
+
+export type CreateTransactionBody = z.infer<typeof createTransactionSchema>;
+export type PatchTransactionBody = z.infer<typeof patchTransactionSchema>;
+export type AllocationsBody = z.infer<typeof allocationsSchema>;
+
+/** Parse un corps JSON avec un schéma Zod ; ZodError → InvalidInputError (→ 400). */
+export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
+  const result = schema.safeParse(body ?? {});
+  if (!result.success) {
+    const first = result.error.issues[0];
+    throw new ZodValidationError(first?.path.join('.') ?? '', first?.message ?? 'Payload invalide');
+  }
+  return result.data;
+}

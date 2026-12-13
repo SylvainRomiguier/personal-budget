@@ -1,0 +1,172 @@
+/**
+ * Store Pinia — état global (comptes, groupes, enveloppes, mois sélectionné).
+ */
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+import { api } from '../api/client.js';
+import type {
+  Account,
+  Category,
+  CategoryGroup,
+  MonthBudget,
+  ReadyToAssign,
+  Transaction,
+  TransactionFilter,
+} from '../api/types.js';
+import { currentMonthKey } from '../utils/dates.js';
+
+export const useBudgetStore = defineStore('budget', () => {
+  const accounts = ref<Account[]>([]);
+  const groups = ref<CategoryGroup[]>([]);
+  const categories = ref<Category[]>([]);
+  const transactions = ref<Transaction[]>([]);
+  const month = ref<string>(currentMonthKey());
+  const budget = ref<MonthBudget | null>(null);
+  const readyToAssign = ref<ReadyToAssign | null>(null);
+  const error = ref<string | null>(null);
+  const info = ref<string | null>(null);
+
+  const openAccounts = computed(() => accounts.value.filter((a) => a.closed_at === null));
+  const activeCategories = computed(() => categories.value.filter((c) => c.deleted_at === null));
+
+  function setError(e: unknown): void {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
+
+  function clearMessages(): void {
+    error.value = null;
+    info.value = null;
+  }
+
+  async function loadAccounts(): Promise<void> {
+    accounts.value = (await api.listAccounts()).accounts;
+  }
+
+  async function loadStructure(): Promise<void> {
+    const [g, c] = await Promise.all([api.listGroups(), api.listCategories()]);
+    groups.value = g.groups;
+    categories.value = c.categories;
+  }
+
+  async function loadTransactions(filter: TransactionFilter = {}): Promise<void> {
+    transactions.value = (await api.listTransactions(filter)).transactions;
+  }
+
+  async function loadBudget(m: string = month.value): Promise<void> {
+    budget.value = await api.getBudget(m);
+  }
+
+  async function loadReadyToAssign(m: string = month.value): Promise<void> {
+    readyToAssign.value = await api.getReadyToAssign(m);
+  }
+
+  async function loadMonthData(m: string = month.value): Promise<void> {
+    await Promise.all([loadBudget(m), loadReadyToAssign(m)]);
+  }
+
+  async function init(): Promise<void> {
+    clearMessages();
+    await Promise.all([loadAccounts(), loadStructure(), loadTransactions({})]);
+    await loadMonthData();
+  }
+
+  function setMonth(m: string): void {
+    month.value = m;
+  }
+
+  // --- actions métier (passerelles API + rafraîchissement) ---
+
+  async function addTransaction(input: {
+    account_id: string;
+    category_id?: string | null;
+    transfer_account_id?: string | null;
+    date: string;
+    amount_mins: number;
+    type: 'expense' | 'income' | 'transfer';
+    note?: string | null;
+  }): Promise<void> {
+    clearMessages();
+    await api.createTransaction(input);
+    info.value = 'Transaction enregistrée';
+    await Promise.all([loadTransactions({}), loadMonthData()]);
+  }
+
+  async function removeTransaction(id: string): Promise<void> {
+    clearMessages();
+    await api.deleteTransaction(id);
+    info.value = 'Transaction supprimée';
+    await Promise.all([loadTransactions({}), loadMonthData()]);
+  }
+
+  async function createAccount(name: string, openingBalanceMins?: number): Promise<void> {
+    clearMessages();
+    await api.createAccount({ name, opening_balance_mins: openingBalanceMins });
+    await loadAccounts();
+  }
+
+  async function updateAccount(id: string, patch: { name?: string; opening_balance_mins?: number }): Promise<void> {
+    clearMessages();
+    await api.updateAccount(id, patch);
+    await loadAccounts();
+  }
+
+  async function closeAccount(id: string): Promise<void> {
+    clearMessages();
+    await api.closeAccount(id);
+    await loadAccounts();
+  }
+
+  async function createGroup(name: string): Promise<void> {
+    clearMessages();
+    await api.createGroup(name);
+    await loadStructure();
+  }
+
+  async function renameGroup(id: string, name: string): Promise<void> {
+    clearMessages();
+    await api.renameGroup(id, name);
+    await loadStructure();
+  }
+
+  async function deleteGroup(id: string): Promise<void> {
+    clearMessages();
+    await api.deleteGroup(id);
+    await loadStructure();
+  }
+
+  async function createCategory(groupId: string, name: string): Promise<void> {
+    clearMessages();
+    await api.createCategory({ group_id: groupId, name });
+    await loadStructure();
+  }
+
+  async function renameCategory(id: string, name: string): Promise<void> {
+    clearMessages();
+    await api.renameCategory(id, name);
+    await loadStructure();
+  }
+
+  async function deleteCategory(id: string): Promise<void> {
+    clearMessages();
+    await api.deleteCategory(id);
+    await loadStructure();
+  }
+
+  async function saveAllocations(m: string, allocations: Array<{ category_id: string; allocated_mins: number }>): Promise<void> {
+    clearMessages();
+    await api.setAllocations(m, allocations);
+    info.value = 'Allocations enregistrées';
+    await loadMonthData(m);
+  }
+
+  return {
+    accounts, groups, categories, transactions, month, budget, readyToAssign, error, info,
+    openAccounts, activeCategories,
+    init, setMonth, loadMonthData, loadTransactions,
+    addTransaction, removeTransaction,
+    createAccount, updateAccount, closeAccount,
+    createGroup, renameGroup, deleteGroup,
+    createCategory, renameCategory, deleteCategory,
+    saveAllocations,
+  };
+});

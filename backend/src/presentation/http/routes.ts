@@ -1,0 +1,321 @@
+/**
+ * Routes HTTP — adaptateur pilote (driving).
+ * Routes minces : validation Zod → cas d'usage → réponse JSON (spécifications §3.1).
+ * 18 routes v1 (tableau §7 des spécifications).
+ */
+import type { FastifyInstance } from 'fastify';
+import { InvalidInputError } from '../../domain/errors.js';
+import { MonthPeriod } from '../../domain/value-objects/month-period.js';
+import type {
+  Account,
+  Category,
+  CategoryGroup,
+  Transaction,
+} from '../../domain/entities.js';
+import type {
+  AccountUseCases,
+  BudgetUseCases,
+  CategoryUseCases,
+  GroupUseCases,
+  TransactionUseCases,
+} from '../../application/ports/in.js';
+import type { TransactionFilter } from '../../application/ports/out.js';
+import {
+  allocationsSchema,
+  createAccountSchema,
+  createCategorySchema,
+  createGroupSchema,
+  createTransactionSchema,
+  patchAccountSchema,
+  patchNameSchema,
+  patchTransactionSchema,
+  parseBody,
+} from '../validation/schemas.js';
+
+export interface UseCases {
+  accounts: AccountUseCases;
+  groups: GroupUseCases;
+  categories: CategoryUseCases;
+  transactions: TransactionUseCases;
+  budget: BudgetUseCases;
+}
+
+// --- sérialisation JSON (snake_case, montants *_mins) ---
+
+function accountJson(a: Account) {
+  return {
+    id: a.id,
+    name: a.name,
+    opening_balance_mins: a.openingBalanceMins,
+    position: a.position,
+    closed_at: a.closedAt,
+  };
+}
+
+function groupJson(g: CategoryGroup) {
+  return { id: g.id, name: g.name, position: g.position, deleted_at: g.deletedAt };
+}
+
+function categoryJson(c: Category) {
+  return { id: c.id, group_id: c.groupId, name: c.name, position: c.position, deleted_at: c.deletedAt };
+}
+
+function transactionJson(t: Transaction) {
+  return {
+    id: t.id,
+    account_id: t.accountId,
+    category_id: t.categoryId,
+    transfer_account_id: t.transferAccountId,
+    date: t.date,
+    amount_mins: t.amountMins,
+    type: t.type,
+    note: t.note,
+    created_at: t.createdAt,
+    updated_at: t.updatedAt,
+  };
+}
+
+// --- helpers de query ---
+
+function boolParam(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return false;
+  const s = String(value);
+  if (s === 'true' || s === '1') return true;
+  if (s === 'false' || s === '0') return false;
+  throw new InvalidInputError(`Paramètre booléen invalide : ${s}`);
+}
+
+function strParam(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  return String(value);
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function dateParam(value: unknown, name: string): string | undefined {
+  const s = strParam(value);
+  if (s === undefined) return undefined;
+  if (!ISO_DATE_RE.test(s)) throw new InvalidInputError(`Paramètre « ${name} » invalide : ${s} (YYYY-MM-DD attendu)`);
+  return s;
+}
+
+function typeParam(value: unknown): 'expense' | 'income' | 'transfer' | undefined {
+  const s = strParam(value);
+  if (s === undefined) return undefined;
+  if (s !== 'expense' && s !== 'income' && s !== 'transfer') {
+    throw new InvalidInputError(`Paramètre « type » invalide : ${s}`);
+  }
+  return s;
+}
+
+function monthParam(params: { month?: string }): string {
+  const raw = params.month;
+  if (raw === undefined) throw new InvalidInputError('Mois requis (YYYY-MM)');
+  MonthPeriod.parse(raw); // lève InvalidMonthError (→ 400) si invalide
+  return raw;
+}
+
+export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): void {
+
+  // --- comptes (UC-01, UC-10) ---
+
+  app.get('/api/accounts', async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const accounts = useCases.accounts.listAccounts({ includeClosed: boolParam(q.include_closed) });
+    return { accounts: accounts.map(accountJson) };
+  });
+
+  app.post('/api/accounts', async (request, reply) => {
+    const body = parseBody(createAccountSchema, request.body);
+    const account = useCases.accounts.createAccount({
+      name: body.name,
+      openingBalanceMins: body.opening_balance_mins,
+    });
+    return reply.code(201).send({ account: accountJson(account) });
+  });
+
+  app.patch('/api/accounts/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = parseBody(patchAccountSchema, request.body);
+    const account = useCases.accounts.updateAccount(id, {
+      name: body.name,
+      openingBalanceMins: body.opening_balance_mins,
+    });
+    return { account: accountJson(account) };
+  });
+
+  app.delete('/api/accounts/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    useCases.accounts.closeAccount(id);
+    return reply.code(204).send();
+  });
+
+  // --- groupes (UC-02) ---
+
+  app.get('/api/groups', async (request) => {
+    const q = request.query as Record<string, unknown>;
+    return { groups: useCases.groups.listGroups({ includeDeleted: boolParam(q.include_deleted) }).map(groupJson) };
+  });
+
+  app.post('/api/groups', async (request, reply) => {
+    const body = parseBody(createGroupSchema, request.body);
+    return reply.code(201).send({ group: groupJson(useCases.groups.createGroup(body.name)) });
+  });
+
+  app.patch('/api/groups/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = parseBody(patchNameSchema, request.body);
+    return { group: groupJson(useCases.groups.renameGroup(id, body.name)) };
+  });
+
+  app.delete('/api/groups/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    useCases.groups.deleteGroup(id);
+    return reply.code(204).send();
+  });
+
+  // --- enveloppes (UC-03) ---
+
+  app.get('/api/categories', async (request) => {
+    const q = request.query as Record<string, unknown>;
+    return {
+      categories: useCases.categories
+        .listCategories({ groupId: strParam(q.group_id), includeDeleted: boolParam(q.include_deleted) })
+        .map(categoryJson),
+    };
+  });
+
+  app.post('/api/categories', async (request, reply) => {
+    const body = parseBody(createCategorySchema, request.body);
+    return reply.code(201).send({ category: categoryJson(useCases.categories.createCategory({ groupId: body.group_id, name: body.name })) });
+  });
+
+  app.patch('/api/categories/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = parseBody(patchNameSchema, request.body);
+    return { category: categoryJson(useCases.categories.renameCategory(id, body.name)) };
+  });
+
+  app.delete('/api/categories/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    useCases.categories.deleteCategory(id);
+    return reply.code(204).send();
+  });
+
+  // --- transactions (UC-04..06, UC-11, UC-12) ---
+
+  app.get('/api/transactions', async (request) => {
+    const q = request.query as Record<string, unknown>;
+    const filter: TransactionFilter = {
+      accountId: strParam(q.account_id),
+      categoryId: strParam(q.category_id),
+      from: dateParam(q.from, 'from'),
+      to: dateParam(q.to, 'to'),
+      type: typeParam(q.type),
+      q: strParam(q.q),
+    };
+    return { transactions: useCases.transactions.listTransactions(filter).map(transactionJson) };
+  });
+
+  app.post('/api/transactions', async (request, reply) => {
+    const body = parseBody(createTransactionSchema, request.body);
+    const t = useCases.transactions.createTransaction({
+      accountId: body.account_id,
+      categoryId: body.category_id ?? null,
+      transferAccountId: body.transfer_account_id ?? null,
+      date: body.date,
+      amountMins: body.amount_mins,
+      type: body.type,
+      note: body.note ?? null,
+    });
+    return reply.code(201).send({ transaction: transactionJson(t) });
+  });
+
+  app.patch('/api/transactions/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = parseBody(patchTransactionSchema, request.body);
+    const patch: Record<string, unknown> = {};
+    if (body.account_id !== undefined) patch.accountId = body.account_id;
+    if (body.category_id !== undefined) patch.categoryId = body.category_id;
+    if (body.transfer_account_id !== undefined) patch.transferAccountId = body.transfer_account_id;
+    if (body.date !== undefined) patch.date = body.date;
+    if (body.amount_mins !== undefined) patch.amountMins = body.amount_mins;
+    if (body.type !== undefined) patch.type = body.type;
+    if (body.note !== undefined) patch.note = body.note;
+    return { transaction: transactionJson(useCases.transactions.updateTransaction(id, patch)) };
+  });
+
+  app.delete('/api/transactions/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    useCases.transactions.deleteTransaction(id);
+    return reply.code(204).send();
+  });
+
+  // --- budget mensuel (UC-07..09) ---
+
+  app.get('/api/budget/:month', async (request) => {
+    const params = request.params as { month: string };
+    const view = useCases.budget.monthBudget(monthParam(params));
+    return {
+      month: view.month,
+      totals: {
+        income_mins: view.totals.incomeMins,
+        allocated_mins: view.totals.allocatedMins,
+        ready_to_assign_mins: view.totals.readyToAssignMins,
+      },
+      groups: view.groups.map((g) => ({
+        group_id: g.groupId,
+        name: g.name,
+        categories: g.categories.map((c) => ({
+          category_id: c.categoryId,
+          name: c.name,
+          allocated_mins: c.allocatedMins,
+          spent_mins: c.spentMins,
+          remaining_mins: c.remainingMins,
+          deleted: c.deleted,
+        })),
+      })),
+    };
+  });
+
+  app.put('/api/budget/:month/allocations', async (request) => {
+    const params = request.params as { month: string };
+    const body = parseBody(allocationsSchema, request.body);
+    useCases.budget.setMonthAllocations(
+      monthParam(params),
+      body.allocations.map((a) => ({ categoryId: a.category_id, allocatedMins: a.allocated_mins })),
+    );
+    const view = useCases.budget.monthBudget(monthParam(params));
+    return {
+      month: view.month,
+      totals: {
+        income_mins: view.totals.incomeMins,
+        allocated_mins: view.totals.allocatedMins,
+        ready_to_assign_mins: view.totals.readyToAssignMins,
+      },
+      groups: view.groups.map((g) => ({
+        group_id: g.groupId,
+        name: g.name,
+        categories: g.categories.map((c) => ({
+          category_id: c.categoryId,
+          name: c.name,
+          allocated_mins: c.allocatedMins,
+          spent_mins: c.spentMins,
+          remaining_mins: c.remainingMins,
+          deleted: c.deleted,
+        })),
+      })),
+    };
+  });
+
+  app.get('/api/ready-to-assign/:month', async (request) => {
+    const params = request.params as { month: string };
+    const r = useCases.budget.readyToAssign(monthParam(params));
+    return {
+      month: r.month,
+      income_mins: r.incomeMins,
+      allocated_mins: r.allocatedMins,
+      ready_to_assign_mins: r.readyToAssignMins,
+    };
+  });
+}
