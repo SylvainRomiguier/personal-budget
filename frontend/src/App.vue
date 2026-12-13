@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import { RouterLink, RouterView } from 'vue-router';
+</script>
+
+<template>
+  <div class="app">
+    <header class="topbar">
+      <span class="brand">💶 Personal Budget</span>
+      <nav>
+        <RouterLink to="/">Tableau de bord</RouterLink>
+        <RouterLink to="/saisie">Saisie</RouterLink>
+        <RouterLink to="/budget">Budget mensuel</RouterLink>
+        <RouterLink to="/comptes">Comptes &amp; enveloppes</RouterLink>
+        <RouterLink to="/transactions">Transactions</RouterLink>
+        <RouterLink to="/rapport">Rapport</RouterLink>
+      </nav>
+    </header>
+    <main>
+      <RouterView />
+    </main>
+  </div>
+</template>
+
+<style>
+:root {
+  --bg: #f6f7fb;
+  --card: #ffffff;
+  --text: #1c2333;
+  --muted: #6b7280;
+  --accent: #2f6f4e;
+  --danger: #b3261e;
+  --border: #e3e6ee;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+.topbar {
+  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+  padding: 12px 24px; background: var(--card); border-bottom: 1px solid var(--border);
+  position: sticky; top: 0;
+}
+.brand { font-weight: 700; }
+.topbar nav { display: flex; gap: 4px; flex-wrap: wrap; }
+.topbar nav a {
+  padding: 6px 12px; border-radius: 8px; text-decoration: none; color: var(--muted);
+}
+.topbar nav a.router-link-active { background: var(--accent); color: #fff; }
+main { flex: 1; padding: 24px; max-width: 1100px; width: 100%; margin: 0 auto; }
+.card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px 20px; margin-bottom: 16px;
+}
+h1 { font-size: 1.4rem; margin: 0 0 12px; }
+h2 { font-size: 1.1rem; margin: 0 0 10px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+button {
+  background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+  padding: 8px 14px; cursor: pointer; font-size: 0.95rem;
+}
+button.secondary { background: #eef0f5; color: var(--text); }
+button.danger { background: var(--danger); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+input, select, textarea {
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  font-size: 0.95rem; background: #fff; color: var(--text);
+}
+input.num { text-align: right; font-variant-numeric: tabular-nums; }
+label { display: block; font-size: 0.85rem; color: var(--muted); margin: 8px 0 4px; }
+.form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.form-row > div { display: flex; flex-direction: column; }
+.alert { padding: 10px 14px; border-radius: 8px; margin: 8px 0; }
+.alert.error { background: #fdecea; color: var(--danger); }
+.alert.info { background: #e8f3ec; color: var(--accent); }
+.alert.warn { background: #fff4e0; color: #8a5b00; }
+.muted { color: var(--muted); }
+.negative { color: var(--danger); font-weight: 600; }
+.positive { color: var(--accent); }
+.month-nav { display: flex; align-items: center; gap: 10px; }
+.badge { font-size: 0.75rem; background: #eef0f5; border-radius: 999px; padding: 2px 8px; color: var(--muted); }
+</style>
