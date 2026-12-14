@@ -51,4 +51,6 @@ export interface AllocationRepository {
   /** Remplace intégralement les allocations du mois (transactionnel, FR-15). */
   replaceForMonth(month: string, allocations: ReadonlyArray<{ categoryId: string; allocatedMins: Mins }>): void;
   listForMonth(month: string): Allocation[];
+  /** Historique complet (tous mois) — pour la chaîne Solde carry-over (FR-3). */
+  listAll(): Allocation[];
 }

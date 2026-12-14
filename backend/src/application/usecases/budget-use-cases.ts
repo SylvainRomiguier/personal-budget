@@ -30,7 +30,7 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     return buildMonthBudgetView({
       period,
       transactions: this.transactions.list({}),
-      allocations: this.allocations.listForMonth(period.key),
+      allocations: this.allocations.listAll(),
       categories: this.categories.listCategories({ includeDeleted: true }),
       groups: this.categories.listGroups({ includeDeleted:true }),
     });

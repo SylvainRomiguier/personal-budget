@@ -94,13 +94,21 @@ The database is empty — create your first account, then your envelopes.
 
 ### 3. Budget mensuel (`/budget`)
 
-For the selected month, assign your income to envelopes:
+A YNAB-style sliding grid of **13 consecutive months** (‹ › arrows slide the
+window). Each month column has three sub-columns per envelope:
 
-- **Ready to Assign** shows the unassigned income of the month. It may go
-  negative — the app alerts you but **never blocks you** (that is the golden
-  rule).
-- Per envelope: allocated / spent / remaining. Use the "move" action to shift
-  money between envelopes; the month's total allocated amount is preserved.
+- **Budgetisé** — the monthly budget value, typed directly in the grid (local
+  until you click « Enregistrer » of that month's header).
+- **Dépenses** — the sum of the month's expense transactions (negative).
+- **Solde** — the remaining not-used budget, carried over month to month
+  (YNAB chain: `balance(m) = balance(m−1) + budgetisé(m) − dépenses(m)`).
+
+Each month header shows its totals, its Ready-to-Assign (RTA may go negative —
+the app alerts you but **never blocks you**, the golden rule), a « Mois préc. »
+button that reuses last month's budget values as this month's, and an
+« Enregistrer » button when the month has unsaved edits. Use the "move" action
+to shift money between envelopes of the focused month; the month's total
+allocated amount is preserved.
 
 ### 4. Saisie (`/saisie`)
 

@@ -53,6 +53,8 @@ export interface BudgetCategoryView {
   allocated_mins: number;
   spent_mins: number;
   remaining_mins: number;
+  /** Solde carry-over chaîné (FR-3). */
+  balance_mins: number;
   deleted: boolean;
 }
 
