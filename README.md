@@ -1,2 +1,139 @@
 # personal-budget
-My Personal budget app to run locally
+
+My Personal budget app to run locally — a YNAB-style envelope budgeting web app
+(Vue 3 + Fastify + SQLite). **100% local**: no deployment, no external services,
+no cloud sync, no network calls at runtime. All your data stays on your machine
+(a local SQLite file).
+
+## Requirements
+
+- Node.js ≥ 22
+- npm (npm workspaces)
+
+## Install
+
+```bash
+npm install
+```
+
+## Run in development (full app)
+
+```bash
+npm run dev
+```
+
+This starts both servers concurrently:
+
+- **API (Fastify)** on `http://127.0.0.1:3000` — `tsx watch`, restarts on change
+- **UI (Vite)** on `http://localhost:5173` — open this in your browser; requests
+  to `/api` are proxied to the backend automatically
+
+To run only one side:
+
+```bash
+npm run dev -w backend     # API only (tsx watch)
+npm run dev -w frontend     # UI only (Vite dev server, port 5173)
+```
+
+## Run in "production" mode (locally)
+
+```bash
+npm run build   # builds the frontend (Vite) and typechecks the backend
+npm start       # Fastify serves the API and the built UI on port 3000
+```
+
+Then open `http://127.0.0.1:3000`. The server binds to `127.0.0.1` only — it is
+never reachable from the network.
+
+## Configuration
+
+Environment variables (both optional):
+
+| Variable  | Default                    | Description               |
+|-----------|----------------------------|---------------------------|
+| `PORT`    | `3000`                     | API port                  |
+| `DB_PATH` | `backend/data/budget.db`   | SQLite database file path |
+
+Example: `PORT=4000 DB_PATH=./my-budget.db npm start`
+
+The database file is gitignored. There is **no seed data**: the first launch
+starts with an empty database. To reset everything, stop the app and delete the
+database file (or point `DB_PATH` at a fresh one).
+
+## Tests & checks
+
+```bash
+npm test        # Vitest: backend (API via fastify.inject, SQLite) + frontend (Vue Test Utils)
+npm run lint    # TypeScript typecheck (tsc for the backend, vue-tsc for the frontend)
+```
+
+## Usage guide
+
+The app follows the YNAB envelope budgeting method ("zero-based budgeting").
+The four rules:
+
+1. Give every euro a job (an envelope) *before* you spend it
+2. Roll with the changes (move money between envelopes)
+3. Age your money
+4. Live off last month's income
+
+The navigation bar has six views (in French):
+
+### 1. First launch
+
+The database is empty — create your first account, then your envelopes.
+
+### 2. Comptes & enveloppes (`/comptes`)
+
+- Create an account with its opening balance; rename or close accounts at any
+  time. Closing an account is a soft delete: its transactions are kept and it
+  disappears from the default lists.
+- Create envelope groups (e.g. "Fixed costs", "Variable costs") and envelopes
+  inside them (e.g. "Rent", "Groceries"). Deleting a group soft-deletes its
+  envelopes; existing transactions referencing them are kept.
+
+### 3. Budget mensuel (`/budget`)
+
+For the selected month, assign your income to envelopes:
+
+- **Ready to Assign** shows the unassigned income of the month. It may go
+  negative — the app alerts you but **never blocks you** (that is the golden
+  rule).
+- Per envelope: allocated / spent / remaining. Use the "move" action to shift
+  money between envelopes; the month's total allocated amount is preserved.
+
+### 4. Saisie (`/saisie`)
+
+Record a transaction:
+
+- **Expense (dépense)**: account, envelope (**required**), date, amount. Enter
+  the amount as a positive number — the app stores it as a debit and consumes
+  the envelope's allocation for that month.
+- **Income (revenu)**: increases the month's Ready to Assign (no envelope).
+- **Transfer (transfert)**: moves money between two accounts (single entry, no
+  envelope involved).
+
+### 5. Tableau de bord (`/`)
+
+Current month at a glance: Ready to Assign (with a visual alert if negative),
+balance of every account (negative balances shown in red), month selector
+(previous/next).
+
+### 6. Transactions (`/transactions`)
+
+Filter by account, envelope, period (`from`/`to`, inclusive), type, or free-text
+search on the note. Delete a transaction (soft delete) — the month's budget is
+recalculated accordingly.
+
+### 7. Rapport (`/rapport`)
+
+Simple report: expenses per envelope over a custom period `[from, to]`, with
+totals. Computed in the browser from the transactions list.
+
+## Architecture (for contributors)
+
+Hexagonal architecture in `backend/`: `domain/` (pure business logic, no
+external dependencies) ← `application/` (use cases, ports) ← `infrastructure/`
+(SQLite repositories) and `presentation/` (Fastify HTTP layer). Amounts are
+always integers in cents (`*_mins`) — never floats. Frontend: Vue 3
+Composition API, Pinia, Vite, in `frontend/`.
