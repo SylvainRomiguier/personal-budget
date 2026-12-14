@@ -125,25 +125,31 @@ describe('BudgetView — grille YNAB glissante (13 mois)', () => {
   });
 });
 
-describe('BudgetView — carry-over du mois précédent (FR-4)', () => {
-  it('le bouton « Mois préc. » préremplit le mois courant ; Enregistrer persiste', async () => {
+describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
+  it('la boîte de dialogue confirme puis persiste immédiatement ; Annuler ne touche à rien', async () => {
     monthData[PREV] = withAllocations(PREV, { cat1: 40000, cat2: 10000 });
     monthData[CURRENT] = withAllocations(CURRENT, {}); // lignes présentes dans la grille
     const wrapper = await mountView();
+    const carry = `button[aria-label="Reprendre le budget de ${shortMonthLabel(CURRENT)}"]`;
 
-    await wrapper.find(`button[aria-label="Reprendre le budget de ${shortMonthLabel(CURRENT)}"]`).trigger('click');
+    await wrapper.find(carry).trigger('click');
     await flushPromises();
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(true);
 
-    // préremplissage local : input cat1 du mois courant = 400,00
-    const input = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
-    expect((input.element as HTMLInputElement).value).toBe('400,00');
-
-    // bouton Enregistrer apparu pour ce mois
-    const save = wrapper.find(`button[aria-label="Enregistrer ${shortMonthLabel(CURRENT)}"]`);
-    expect(save.exists()).toBe(true);
-    await save.trigger('click');
+    // Annuler : aucun PUT, aucun préremplissage
+    await wrapper.find('.modal-actions button.secondary').trigger('click');
     await flushPromises();
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
+    expect(api.setAllocations).not.toHaveBeenCalled();
+    const untouched = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
+    expect((untouched.element as HTMLInputElement).value).toBe('0,00');
 
+    // Confirmer : buffer prérempli et PUT immédiat (plus de bouton « Enregistrer »)
+    await wrapper.find(carry).trigger('click');
+    await flushPromises();
+    await wrapper.find('.modal-actions button:not(.secondary)').trigger('click');
+    await flushPromises();
+    expect(wrapper.find(`button[aria-label^="Enregistrer"]`).exists()).toBe(false);
     expect(api.setAllocations).toHaveBeenCalledTimes(1);
     const [month, allocations] = vi.mocked(api.setAllocations).mock.calls[0]!;
     expect(month).toBe(CURRENT);
@@ -153,12 +159,32 @@ describe('BudgetView — carry-over du mois précédent (FR-4)', () => {
     ]);
   });
 
-  it('mois précédent vide : message d\'info, aucun préremplissage', async () => {
+  it('blur d\'un input Budgetisé persiste le mois sans bouton « Enregistrer » (CR-2 FR-8)', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    expect(wrapper.find(`button[aria-label^="Enregistrer"]`).exists()).toBe(false);
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    const input = wrapper.find(sel);
+    (input.element as HTMLInputElement).value = '100';
+    await input.trigger('input');
+    await wrapper.find(sel).trigger('blur');
+    await flushPromises();
+    expect(api.setAllocations).toHaveBeenCalledTimes(1);
+    const [month, allocations] = vi.mocked(api.setAllocations).mock.calls[0]!;
+    expect(month).toBe(CURRENT);
+    expect(allocations).toEqual([
+      { category_id: 'cat1', allocated_mins: 10000 },
+      { category_id: 'cat2', allocated_mins: 0 },
+    ]);
+  });
+
+  it('mois précédent vide : message d\'info, aucune boîte de dialogue', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, {}); // lignes présentes, tout à 0
     const wrapper = await mountView();
     await wrapper.find(`button[aria-label="Reprendre le budget de ${shortMonthLabel(CURRENT)}"]`).trigger('click');
     await flushPromises();
     expect(wrapper.find('.alert.info').text()).toContain('Aucune allocation le mois précédent');
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
     const input = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
     expect((input.element as HTMLInputElement).value).toBe('0,00');
   });

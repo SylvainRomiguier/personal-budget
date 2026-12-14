@@ -27,7 +27,7 @@ describe('FR-01/02 — monnaie en centimes entiers & convention de signe', () =>
   it('contributionToBalance : expense/revenu/transfer signés selon le compte (FR-06)', () => {
     const t = (over: Partial<Transaction>): Transaction => ({
       id: '1', accountId: 'A', categoryId: null, transferAccountId: null,
-      date: '2026-01-01', amountMins: -100, type: 'expense', note: null,
+      date: '2026-01-01', amountMins: -100, type: 'expense', note: null, payee: null,
       deletedAt: null, createdAt: '', updatedAt: '', ...over,
     });
     expect(contributionToBalance(t({ type: 'expense', amountMins: -100 }), 'A')).toBe(-100);

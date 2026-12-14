@@ -29,8 +29,8 @@ const accounts = [
 ];
 const categories = [{ id: 'cat1', group_id: 'grp1', name: 'Courses', position: 0, deleted_at: null }];
 const transactions: Transaction[] = [
-  { id: 't1', account_id: 'acc1', category_id: 'cat1', transfer_account_id: null, date: '2026-03-15', amount_mins: -2500, type: 'expense', note: 'restaurant', created_at: '', updated_at: '' },
-  { id: 't2', account_id: 'acc1', category_id: null, transfer_account_id: 'acc2', date: '2026-03-01', amount_mins: 5000, type: 'transfer', note: null, created_at: '', updated_at: '' },
+  { id: 't1', account_id: 'acc1', category_id: 'cat1', transfer_account_id: null, date: '2026-03-15', amount_mins: -2500, type: 'expense', note: 'restaurant', payee: 'Carrefour', created_at: '', updated_at: '' },
+  { id: 't2', account_id: 'acc1', category_id: null, transfer_account_id: 'acc2', date: '2026-03-01', amount_mins: 5000, type: 'transfer', note: null, payee: null, created_at: '', updated_at: '' },
 ];
 
 beforeEach(() => {
@@ -97,8 +97,33 @@ describe('TransactionsView — liste et filtres (UC-11)', () => {
     const wrapper = mount(TransactionsView);
     await flushPromises();
 
-    await wrapper.find('tbody tr button').trigger('click');
+    await wrapper.find('tbody tr button[aria-label^="Supprimer la transaction"]').trigger('click');
     await flushPromises();
     expect(api.deleteTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('colonne Bénéficiaire rendue ; actions en boutons icônes (CR-2 FR-10/12)', async () => {
+    const wrapper = mount(TransactionsView);
+    await flushPromises();
+    expect(wrapper.text()).toContain('Bénéficiaire');
+    expect(wrapper.text()).toContain('Carrefour');
+    expect(wrapper.find('button[aria-label^="Modifier la transaction"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label^="Supprimer la transaction"]').exists()).toBe(true);
+  });
+
+  it('boîte de dialogue d\'édition : PATCH avec le Bénéficiaire modifié (CR-2 FR-11)', async () => {
+    vi.mocked(api.patchTransaction).mockResolvedValue({ transaction: {} } as never);
+    const wrapper = mount(TransactionsView);
+    await flushPromises();
+    await wrapper.find('button[aria-label^="Modifier la transaction"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(true);
+    await wrapper.find('#ed-payee').setValue('Boucherie');
+    await wrapper.find('.modal-backdrop form').trigger('submit');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.patchTransaction).mock.calls[0]![1]).toMatchObject({ payee: 'Boucherie' });
+    // SEC-1 : le corps du PATCH ne touche pas transfer_account_id (sinon 422 sur une ligne transfer)
+    expect(vi.mocked(api.patchTransaction).mock.calls[0]![1]).not.toHaveProperty('transfer_account_id');
   });
 });

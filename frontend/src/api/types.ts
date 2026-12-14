@@ -34,6 +34,7 @@ export interface Transaction {
   amount_mins: number;
   type: TransactionType;
   note: string | null;
+  payee: string | null;
   created_at: string;
   updated_at: string;
 }

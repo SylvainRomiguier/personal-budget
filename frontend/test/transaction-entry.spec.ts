@@ -85,6 +85,20 @@ describe('TransactionEntryView — règles du formulaire (FR-10/11/12)', () => {
     });
   });
 
+  it('Bénéficiaire (payee) transmis à l\'API quand rempli (CR-2 FR-10)', async () => {
+    vi.mocked(api.createTransaction).mockResolvedValue({ transaction: {} } as never);
+    const wrapper = await mountView();
+    await wrapper.find('#tx-account').setValue('acc1');
+    await wrapper.find('#tx-amount').setValue('12,34');
+    await wrapper.find('#tx-category').setValue('cat1');
+    await wrapper.find('#tx-payee').setValue('Carrefour');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(api.createTransaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.createTransaction).mock.calls[0]![0]).toMatchObject({ payee: 'Carrefour' });
+  });
+
   it('revenu : pas de select enveloppe, category_id null', async () => {
     const wrapper = await mountView();
     await wrapper.find('input[value="income"]').setValue(true);

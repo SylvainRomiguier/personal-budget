@@ -42,6 +42,7 @@ export interface CreateTransactionInput {
   amountMins: Mins; // grandeur positive (FR-02 / A3)
   type: TransactionType;
   note?: string | null;
+  payee?: string | null;
 }
 
 export type UpdateTransactionInput = Partial<CreateTransactionInput>;

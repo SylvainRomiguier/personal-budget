@@ -36,6 +36,7 @@ export interface Transaction {
   amountMins: Mins; // signé selon FR-02
   type: TransactionType;
   note: string | null;
+  payee: string | null;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;

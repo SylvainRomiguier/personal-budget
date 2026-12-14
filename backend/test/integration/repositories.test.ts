@@ -90,6 +90,7 @@ describe('SqliteTransactionRepository — filtres (FR-13)', () => {
   const base = {
     id: '', accountId: 'a1', categoryId: null as string | null, transferAccountId: null as string | null,
     date: '2026-03-10', amountMins: 0, type: 'expense' as const, note: null as string | null,
+    payee: null as string | null,
     deletedAt: null as string | null, createdAt: '2026-03-10T00:00:00.000Z', updatedAt: '2026-03-10T00:00:00.000Z',
   };
 

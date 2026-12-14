@@ -142,6 +142,23 @@ describe('Transactions — UC-04/05/06/11/12', () => {
     expect(floatAmount.statusCode).toBe(400);
   });
 
+  it('payee (bénéficiaire) : POST/PATCH/GET et filtre q — CR-2 FR-10', async () => {
+    const { accountId, categoryId } = await seedStructure();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/transactions',
+      payload: { account_id: accountId, category_id: categoryId, date: '2026-03-10', amount_mins: 1234, type: 'expense', payee: 'Carrefour' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect((await json(created)).transaction.payee).toBe('Carrefour');
+
+    const listed = await app.inject({ method: 'GET', url: '/api/transactions?q=carrefour' });
+    expect((await json(listed)).transactions).toHaveLength(1);
+
+    const patched = await app.inject({ method: 'PATCH', url: `/api/transactions/${(await json(created)).transaction.id}`, payload: { payee: 'Boucherie' } });
+    expect((await json(patched)).transaction.payee).toBe('Boucherie');
+  });
+
   it('filtres de liste : compte, catégorie, période, type, q — UC-11', async () => {
     const { accountId, categoryId } = await seedStructure();
     for (const [date, amount, type, note] of [

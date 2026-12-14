@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
 import { api } from '../api/client.js';
+import IconAction from '../components/IconAction.vue';
 import { formatMins, parseAmountInput, totalAllocated, type Allocations } from '../utils/money.js';
 import { shiftMonth, monthLabel, shortMonthLabel } from '../utils/dates.js';
 import type { MonthBudget } from '../api/types.js';
@@ -167,14 +168,39 @@ function onBudgetInput(m: string, categoryId: string, text: string): void {
   setBudgeted(m, categoryId, text);
 }
 
-function onBudgetBlur(_m: string, categoryId: string): void {
+function onBudgetBlur(m: string, categoryId: string): void {
   const next = { ...typingText.value };
-  delete next[inputKey(_m, categoryId)];
+  delete next[inputKey(m, categoryId)];
   typingText.value = next;
   typingKey.value = null;
+  // CR-2 FR-8 : sauvegarde automatique à la perte de focus, sans bouton « Enregistrer ».
+  if (isDirty(m)) void persistMonth(m);
 }
 
-/** Reprend le budget du mois précédent (FR-4) — préremplit le buffer local, sans persister. */
+/** Persiste le buffer complet d'un mois (PUT allocations) — CR-2 FR-8. */
+async function persistMonth(m: string): Promise<void> {
+  const entries = Object.entries(allocationsOf(m)).map(([category_id, allocated_mins]) => ({
+    category_id,
+    allocated_mins,
+  }));
+  try {
+    await store.saveAllocations(m, entries);
+    await reloadMonth(m);
+  } catch (e) {
+    store.error = e instanceof Error ? e.message : String(e);
+  }
+}
+
+// --- reprise du mois précédent (CR-2 FR-4) : confirmation par boîte de dialogue ---
+
+const carryTarget = ref<string | null>(null);
+const carrySum = ref(0);
+const carryDialogRef = ref<HTMLElement | null>(null);
+
+watch(carryTarget, (v) => {
+  if (v) void nextTick(() => carryDialogRef.value?.querySelector<HTMLButtonElement>('button')?.focus());
+});
+
 async function carryOver(m: string): Promise<void> {
   const prev = shiftMonth(m, -1);
   let prevBudget = budgets.value[prev];
@@ -187,28 +213,31 @@ async function carryOver(m: string): Promise<void> {
     }
   }
   if (!prevBudget) return;
+  budgets.value = { ...budgets.value, [prev]: prevBudget };
   const prevAlloc = bufferFromBudget(prevBudget);
   if (totalAllocated(prevAlloc) === 0) {
     store.info = 'Aucune allocation le mois précédent';
     return;
   }
+  carrySum.value = totalAllocated(prevAlloc);
+  carryTarget.value = m;
+}
+
+function cancelCarry(): void {
+  carryTarget.value = null;
+}
+
+async function confirmCarry(): Promise<void> {
+  const m = carryTarget.value;
+  if (!m) return;
+  carryTarget.value = null;
+  const prev = shiftMonth(m, -1);
+  const prevAlloc = budgets.value[prev] ? bufferFromBudget(budgets.value[prev]!) : {};
   const filled: Allocations = {};
   for (const c of store.activeCategories) filled[c.id] = prevAlloc[c.id] ?? 0;
   setBuffer(m, filled);
-  store.info = `Budget de ${shortMonthLabel(prev)} repris dans ${shortMonthLabel(m)} — « Enregistrer » pour persister`;
-}
-
-async function saveMonth(m: string): Promise<void> {
-  const entries = Object.entries(allocationsOf(m)).map(([category_id, allocated_mins]) => ({
-    category_id,
-    allocated_mins,
-  }));
-  try {
-    await store.saveAllocations(m, entries);
-    await reloadMonth(m);
-  } catch (e) {
-    store.error = e instanceof Error ? e.message : String(e);
-  }
+  await persistMonth(m);
+  store.info = `Budget de ${shortMonthLabel(prev)} repris dans ${shortMonthLabel(m)} et enregistré`;
 }
 
 onMounted(() => {
@@ -246,11 +275,11 @@ onMounted(() => {
                 @click="focusMonth(m)"
               >{{ shortMonthLabel(m) }}</button>
               <button
-                class="secondary carry"
+                class="icon-btn carry"
                 :aria-label="`Reprendre le budget de ${shortMonthLabel(m)}`"
+                :title="`Reprendre le budget de ${shortMonthLabel(m)}`"
                 @click="carryOver(m)"
-              >Mois préc.</button>
-              <button v-if="isDirty(m)" :aria-label="`Enregistrer ${shortMonthLabel(m)}`" @click="saveMonth(m)">Enregistrer</button>
+              ><IconAction name="carry" /></button>
               <div class="rta" :class="{ negative: rtaOf(m) < 0 }">RTA : {{ formatMins(rtaOf(m)) }}</div>
             </th>
           </tr>
@@ -309,6 +338,27 @@ onMounted(() => {
       </table>
     </div>
 
+    <div
+      v-if="carryTarget"
+      ref="carryDialogRef"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Reprendre les allocations du mois précédent"
+      @keydown.esc="cancelCarry"
+    >
+      <div class="modal">
+        <h2>Reprendre les allocations ?</h2>
+        <p>
+          Remplacer les allocations de <strong>{{ shortMonthLabel(carryTarget) }}</strong> par celles de
+          <strong>{{ shortMonthLabel(shiftMonth(carryTarget, -1)) }}</strong> (Σ {{ formatMins(carrySum) }}) ?
+        </p>
+        <div class="modal-actions">
+          <button type="button" @click="confirmCarry">Confirmer</button>
+          <button type="button" class="secondary" @click="cancelCarry">Annuler</button>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -330,7 +380,20 @@ onMounted(() => {
 .ynab-grid thead input.num { width: 90px; }
 .month-label { background: transparent; color: inherit; padding: 0; font-weight: 700; text-transform: none; }
 .month-label.focused-month { color: #fff; }
-.carry { margin-left: 6px; padding: 2px 8px; font-size: 0.75rem; }
+.carry { margin-left: 6px; }
+/* CR-2 FR-13 : passe design « feuille de calcul » */
+.ynab-grid td.num,
+.ynab-grid th.num { font-variant-numeric: tabular-nums; }
+.ynab-grid tbody tr td:nth-child(3n+2) { border-left: 1px solid var(--border); }
+.ynab-grid tr.group-row td,
+.ynab-grid tr.group-row td.sticky-col { background: var(--bg); }
+.ynab-grid tbody tr:not(.group-row):hover td,
+.ynab-grid tbody tr:not(.group-row):hover td.sticky-col { background: #eef4f0; }
+.ynab-grid td.num input.num { border-color: transparent; background: transparent; width: 100%; }
+.ynab-grid td.num input.num:hover { border-color: var(--border); }
+.ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; }
+.ynab-grid thead tr:first-child th { position: sticky; top: 0; z-index: 3; background: var(--card); }
+.ynab-grid thead tr:first-child th.focused-month { background: #1668b3; }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .rta.negative { color: var(--danger); font-weight: 700; }
 .focused-month .rta { color: #dfe9f5; }

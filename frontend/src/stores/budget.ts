@@ -84,10 +84,18 @@ export const useBudgetStore = defineStore('budget', () => {
     amount_mins: number;
     type: 'expense' | 'income' | 'transfer';
     note?: string | null;
+    payee?: string | null;
   }): Promise<void> {
     clearMessages();
     await api.createTransaction(input);
     info.value = 'Transaction enregistrée';
+    await Promise.all([loadTransactions({}), loadMonthData()]);
+  }
+
+  async function updateTransaction(id: string, patch: Record<string, unknown>): Promise<void> {
+    clearMessages();
+    await api.patchTransaction(id, patch);
+    info.value = 'Transaction mise à jour';
     await Promise.all([loadTransactions({}), loadMonthData()]);
   }
 
@@ -163,7 +171,7 @@ export const useBudgetStore = defineStore('budget', () => {
     accounts, groups, categories, transactions, month, budget, readyToAssign, error, info,
     openAccounts, activeCategories,
     init, setMonth, loadMonthData, loadTransactions,
-    addTransaction, removeTransaction,
+    addTransaction, updateTransaction, removeTransaction,
     createAccount, updateAccount, closeAccount,
     createGroup, renameGroup, deleteGroup,
     createCategory, renameCategory, deleteCategory,

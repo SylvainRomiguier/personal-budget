@@ -73,6 +73,22 @@ button {
 button.secondary { background: #eef0f5; color: var(--text); }
 button.danger { background: var(--danger); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
+button.icon-btn {
+  background: transparent; border: none; padding: 4px; color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 6px;
+}
+button.icon-btn:hover { color: var(--accent); background: #eef0f5; }
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 50;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.modal {
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+  width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+}
+.modal h2 { margin: 0; font-size: 1.05rem; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
 input, select, textarea {
   border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
   font-size: 0.95rem; background: #fff; color: var(--text);

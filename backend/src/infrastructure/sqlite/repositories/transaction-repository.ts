@@ -15,6 +15,7 @@ interface TransactionRow {
   amount_mins: number;
   type: TransactionType;
   note: string | null;
+  payee: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -30,6 +31,7 @@ function toTransaction(row: TransactionRow): Transaction {
     amountMins: row.amount_mins,
     type: row.type,
     note: row.note,
+    payee: row.payee,
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -50,12 +52,12 @@ export class SqliteTransactionRepository implements TransactionRepository {
   insert(t: Transaction): void {
     this.db
       .prepare(
-        `INSERT INTO transactions (id, account_id, category_id, transfer_account_id, date, amount_mins, type, note, deleted_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO transactions (id, account_id, category_id, transfer_account_id, date, amount_mins, type, note, payee, deleted_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         t.id, t.accountId, t.categoryId, t.transferAccountId, t.date,
-        t.amountMins, t.type, t.note, t.deletedAt, t.createdAt, t.updatedAt,
+        t.amountMins, t.type, t.note, t.payee, t.deletedAt, t.createdAt, t.updatedAt,
       );
   }
 
@@ -68,6 +70,7 @@ export class SqliteTransactionRepository implements TransactionRepository {
       amount_mins: patch.amountMins,
       type: patch.type,
       note: patch.note,
+      payee: patch.payee,
       deleted_at: patch.deletedAt,
       updated_at: patch.updatedAt,
     };
@@ -121,8 +124,8 @@ export class SqliteTransactionRepository implements TransactionRepository {
       params.push(filter.type);
     }
     if (filter.q !== undefined && filter.q !== '') {
-      where.push('unicode_lower(note) LIKE \'%\' || unicode_lower(?) || \'%\'');
-      params.push(filter.q);
+      where.push('(unicode_lower(note) LIKE \'%\' || unicode_lower(?) || \'%\' OR unicode_lower(payee) LIKE \'%\' || unicode_lower(?) || \'%\')');
+      params.push(filter.q, filter.q);
     }
     const sql = `SELECT * FROM transactions ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY date DESC, created_at DESC, id DESC`;
     return (this.db.prepare(sql).all(...params) as TransactionRow[]).map(toTransaction);
