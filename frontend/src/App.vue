@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router';
+import { RouterLink, RouterView, useRoute } from 'vue-router';
+
+const route = useRoute();
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" :class="{ 'app-full': route.name === 'budget' }">
     <header class="topbar">
       <span class="brand">💶 Personal Budget</span>
       <nav>
@@ -51,6 +53,9 @@ body {
 }
 .topbar nav a.router-link-active { background: var(--accent); color: #fff; }
 main { flex: 1; padding: 24px; max-width: 1100px; width: 100%; margin: 0 auto; }
+/* CR-1 : la vue Budget mensuel occupe tout largeur × tout hauteur (la grille défile en interne). */
+.app.app-full { height: 100vh; }
+.app.app-full main { max-width: none; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .card {
   background: var(--card); border: 1px solid var(--border); border-radius: 12px;
   padding: 16px 20px; margin-bottom: 16px;

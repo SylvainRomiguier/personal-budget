@@ -94,8 +94,12 @@ The database is empty — create your first account, then your envelopes.
 
 ### 3. Budget mensuel (`/budget`)
 
-A YNAB-style sliding grid of **13 consecutive months** (‹ › arrows slide the
-window). Each month column has three sub-columns per envelope:
+A YNAB-style sliding grid of **13 consecutive months**, shown full-width and
+full-height (the grid scrolls internally, both axes). The window opens on the
+**current month as the leftmost column**, with the 12 following months to its
+right; ‹ slides back into history (the current month becomes the 2nd column,
+then the 3rd, …), › slides forward into the future. Each month column has
+three sub-columns per envelope:
 
 - **Budgetisé** — the monthly budget value, typed directly in the grid (local
   until you click « Enregistrer » of that month's header).
@@ -106,9 +110,10 @@ window). Each month column has three sub-columns per envelope:
 Each month header shows its totals, its Ready-to-Assign (RTA may go negative —
 the app alerts you but **never blocks you**, the golden rule), a « Mois préc. »
 button that reuses last month's budget values as this month's, and an
-« Enregistrer » button when the month has unsaved edits. Use the "move" action
-to shift money between envelopes of the focused month; the month's total
-allocated amount is preserved.
+« Enregistrer » button when the month has unsaved edits. To move money between
+envelopes, edit the values by hand (subtract from one envelope, add to another)
+and save each affected month. The Solde column keeps amount + currency symbol
+on one line.
 
 ### 4. Saisie (`/saisie`)
 

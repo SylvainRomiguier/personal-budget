@@ -1,5 +1,5 @@
 /**
- * Formatage monétaire — 100% entier (aucun flottant, NFR-01/04).
+ * Formatage monétaire et agrégats d'allocations — 100% entier (aucun flottant, NFR-01/04).
  * formatMins(1234) → "12,34 €" ; formatMins(-1234) → "-12,34 €".
  */
 export function formatMins(mins: number): string {
@@ -25,4 +25,12 @@ export function parseAmountInput(text: string): number | null {
   const cents = m[3] !== undefined ? Number.parseInt(m[3].padEnd(2, '0'), 10) : 0;
   const mins = whole * 100 + cents;
   return m[1] === '-' ? -mins : mins;
+}
+
+/** Allocations d'un mois : categoryId → centimes alloués (CR-1 : ex-transfer.ts). */
+export type Allocations = Record<string, number>;
+
+/** Somme des allocations d'un mois (centimes entiers). */
+export function totalAllocated(allocations: Allocations): number {
+  return Object.values(allocations).reduce((sum, v) => sum + v, 0);
 }

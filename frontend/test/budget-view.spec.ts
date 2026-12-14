@@ -101,9 +101,10 @@ describe('BudgetView — grille YNAB glissante (13 mois)', () => {
     expect(text).toContain('Budgetisé');
     expect(text).toContain('Dépenses');
     expect(text).toContain('Solde');
-    // fenêtre glissante : du mois courant−12 au mois courant
-    expect(text).toContain(shortMonthLabel(shiftMonth(CURRENT, -12)));
-    expect(text).toContain(shortMonthLabel(CURRENT));
+    // CR-1 : le mois courant est la première colonne (gauche), les 12 mois suivants à droite
+    const labels = wrapper.findAll('.month-label').map((l) => l.text());
+    expect(labels[0]).toBe(shortMonthLabel(CURRENT));
+    expect(labels[12]).toBe(shortMonthLabel(shiftMonth(CURRENT, 12)));
   });
 
   it('affiche les Dépenses en négatif et le Solde chaîné (balance_mins)', async () => {
@@ -171,13 +172,13 @@ describe('BudgetView — navigation glissante et mois ciblé (FR-6)', () => {
     await flushPromises();
     const called = vi.mocked(api.getBudget).mock.calls.map((c) => c[0]);
     expect(called).toContain(shiftMonth(CURRENT, 1));
-    expect(called).toContain(shiftMonth(CURRENT, -11));
+    expect(called).toContain(shiftMonth(CURRENT, 13));
   });
 
   it('cliquer un en-tête de mois le cible (mise en évidence YNAB)', async () => {
     const wrapper = await mountView();
-    const other = shiftMonth(CURRENT, -12);
-    await wrapper.findAll('.month-label').at(0)!.trigger('click');
+    const other = shiftMonth(CURRENT, 1);
+    await wrapper.findAll('.month-label').at(1)!.trigger('click');
     await flushPromises();
     const focused = wrapper.findAll('th.focused-month');
     expect(focused).toHaveLength(1);
@@ -185,42 +186,44 @@ describe('BudgetView — navigation glissante et mois ciblé (FR-6)', () => {
   });
 });
 
-describe('BudgetView — déplacements entre enveloppes (mois ciblé)', () => {
-  it('déplacement : total du mois préservé, puis Enregistrer → PUT du mois ciblé', async () => {
-    monthData[CURRENT] = withAllocations(CURRENT, { cat1: 40000, cat2: 10000 });
+describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', () => {
+  it('conserve le texte brut pendant la frappe puis formate au blur', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
 
-    await wrapper.find('#tr-source').setValue('cat1');
-    await wrapper.find('#tr-target').setValue('cat2');
-    await wrapper.find('#tr-amount').setValue('150');
-    await wrapper.findAll('button').find((b) => b.text() === 'Transférer')!.trigger('click');
-    await flushPromises();
+    for (const raw of ['1', '10', '100', '1000']) {
+      const input = wrapper.find(sel);
+      (input.element as HTMLInputElement).value = raw;
+      await input.trigger('input');
+      expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(raw);
+    }
 
-    const input1 = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
-    const input2 = wrapper.find(`input[aria-label="Allocation de Loisirs (${shortMonthLabel(CURRENT)})"]`);
-    expect((input1.element as HTMLInputElement).value).toBe(formatMins(25000).replace(' €', ''));
-    expect((input2.element as HTMLInputElement).value).toBe(formatMins(25000).replace(' €', ''));
-
-    await wrapper.find(`button[aria-label="Enregistrer ${shortMonthLabel(CURRENT)}"]`).trigger('click');
-    await flushPromises();
-
-    expect(api.setAllocations).toHaveBeenCalledTimes(1);
-    const [month, allocations] = vi.mocked(api.setAllocations).mock.calls[0]!;
-    expect(month).toBe(CURRENT);
-    expect(allocations.reduce((sum: number, a: { allocated_mins: number }) => sum + a.allocated_mins, 0)).toBe(50000);
+    await wrapper.find(sel).trigger('blur');
+    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(formatMins(100000).replace(' €', ''));
+    // le total du groupe suit la valeur formatée
+    expect(wrapper.text()).toContain(formatMins(100000));
   });
 
-  it('refuse un déplacement sans source/cible valides', async () => {
+  it('une frappe invalide retombe sur 0,00 au blur (grammaire FR-1)', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();
-    await wrapper.find('#tr-source').setValue('cat1');
-    await flushPromises();
-    const targetOptions = wrapper.find('#tr-target').findAll('option').map((o) => o.attributes('value'));
-    expect(targetOptions).not.toContain('cat1');
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    const input = wrapper.find(sel);
+    (input.element as HTMLInputElement).value = '12,345';
+    await input.trigger('input');
+    await wrapper.find(sel).trigger('blur');
+    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(formatMins(0).replace(' €', ''));
+  });
+});
 
-    await wrapper.find('#tr-amount').setValue('10');
-    await wrapper.findAll('button').find((b) => b.text() === 'Transférer')!.trigger('click');
-    await flushPromises();
-    expect(wrapper.find('.alert.error').text()).toContain('source et une enveloppe cible');
-    expect(api.setAllocations).not.toHaveBeenCalled();
+describe('BudgetView — CR-1 : formulaire de déplacement supprimé', () => {
+  it('ne rend aucun contrôle du formulaire de déplacement entre enveloppes', async () => {
+    const wrapper = await mountView();
+    expect(wrapper.find('#tr-source').exists()).toBe(false);
+    expect(wrapper.find('#tr-target').exists()).toBe(false);
+    expect(wrapper.find('#tr-amount').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Transférer');
+    expect(wrapper.text()).not.toContain("Déplacer de l'argent");
   });
 });

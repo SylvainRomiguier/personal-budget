@@ -2,9 +2,8 @@
 import { computed, onMounted, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
 import { api } from '../api/client.js';
-import { formatMins, parseAmountInput } from '../utils/money.js';
+import { formatMins, parseAmountInput, totalAllocated, type Allocations } from '../utils/money.js';
 import { shiftMonth, monthLabel, shortMonthLabel } from '../utils/dates.js';
-import { applyTransfer, totalAllocated, type Allocations } from '../utils/transfer.js';
 import type { MonthBudget } from '../api/types.js';
 
 /** Fenêtre glissante : 13 mois consécutifs (FR-6). */
@@ -12,7 +11,8 @@ const WINDOW_MONTHS = 13;
 
 const store = useBudgetStore();
 
-const windowStart = ref<string>(shiftMonth(store.month, -(WINDOW_MONTHS - 1)));
+/** CR-1 : le mois courant est la première colonne (à gauche) ; les 12 mois suivants à droite. */
+const windowStart = ref<string>(store.month);
 const focusedMonth = ref<string>(store.month);
 /** Budget serveur par mois affiché (GET /api/budget/:month). */
 const budgets = ref<Record<string, MonthBudget>>({});
@@ -144,6 +144,36 @@ function setBudgeted(m: string, categoryId: string, text: string): void {
   setBuffer(m, { ...allocationsOf(m), [categoryId]: mins ?? 0 });
 }
 
+// --- saisie des montants Budgetisé (UX-1 : ne jamais écraser la frappe en cours) ---
+
+/** Texte brut en cours de frappe par input (clé `${mois}|${categoryId}`), tant que l'input a le focus. */
+const typingText = ref<Record<string, string>>({});
+const typingKey = ref<string | null>(null);
+
+function inputKey(m: string, categoryId: string): string {
+  return `${m}|${categoryId}`;
+}
+
+/** Valeur affichée : texte brut tant que l'utilisateur frappe, montant formaté sinon. */
+function displayValue(m: string, categoryId: string): string {
+  const key = inputKey(m, categoryId);
+  if (typingKey.value === key) return typingText.value[key] ?? '';
+  return formatMins(allocationsOf(m)[categoryId] ?? 0).replace(' €', '');
+}
+
+function onBudgetInput(m: string, categoryId: string, text: string): void {
+  typingKey.value = inputKey(m, categoryId);
+  typingText.value = { ...typingText.value, [inputKey(m, categoryId)]: text };
+  setBudgeted(m, categoryId, text);
+}
+
+function onBudgetBlur(_m: string, categoryId: string): void {
+  const next = { ...typingText.value };
+  delete next[inputKey(_m, categoryId)];
+  typingText.value = next;
+  typingKey.value = null;
+}
+
 /** Reprend le budget du mois précédent (FR-4) — préremplit le buffer local, sans persister. */
 async function carryOver(m: string): Promise<void> {
   const prev = shiftMonth(m, -1);
@@ -181,29 +211,6 @@ async function saveMonth(m: string): Promise<void> {
   }
 }
 
-// --- formulaire de déplacement entre enveloppes (mois ciblé) ---
-
-const activeCategoryOptions = computed(() =>
-  store.groups.flatMap((g) =>
-    store.activeCategories.filter((c) => c.group_id === g.id).map((c) => ({ id: c.id, label: `${g.name} › ${c.name}` })),
-  ),
-);
-
-const transferSource = ref('');
-const transferTarget = ref('');
-const transferAmountText = ref('');
-const transferError = ref<string | null>(null);
-
-function doTransfer(): void {
-  transferError.value = null;
-  const amount = parseAmountInput(transferAmountText.value);
-  if (!transferSource.value || !transferTarget.value) { transferError.value = 'Choisissez une enveloppe source et une enveloppe cible.'; return; }
-  if (transferSource.value === transferTarget.value) { transferError.value = 'Source et cible doivent être différentes.'; return; }
-  if (amount === null || amount <= 0) { transferError.value = 'Montant du déplacement invalide.'; return; }
-  setBuffer(focusedMonth.value, applyTransfer(allocationsOf(focusedMonth.value), transferSource.value, transferTarget.value, amount));
-  transferAmountText.value = '';
-}
-
 onMounted(() => {
   void store.init();
   void loadWindow();
@@ -211,7 +218,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section>
+  <section class="budget-view">
     <div class="month-nav">
       <button class="secondary" aria-label="Mois précédent" @click="slide(-1)">‹</button>
       <h1>Budget — {{ monthLabel(months[0]!) }} → {{ monthLabel(months[12]!) }}</h1>
@@ -286,8 +293,9 @@ onMounted(() => {
                     type="text"
                     inputmode="decimal"
                     :aria-label="`Allocation de ${c.name} (${shortMonthLabel(m)})`"
-                    :value="formatMins(allocationsOf(m)[c.category_id] ?? 0).replace(' €', '')"
-                    @input="setBudgeted(m, c.category_id, ($event.target as HTMLInputElement).value)"
+                    :value="displayValue(m, c.category_id)"
+                    @input="onBudgetInput(m, c.category_id, ($event.target as HTMLInputElement).value)"
+                    @blur="onBudgetBlur(m, c.category_id)"
                   />
                 </td>
                 <td class="num">{{ formatMins(-(catIndex[m]![c.category_id]?.spent_mins ?? 0)) }}</td>
@@ -301,41 +309,16 @@ onMounted(() => {
       </table>
     </div>
 
-    <div class="card">
-      <h2>Déplacer de l'argent entre enveloppes — {{ monthLabel(focusedMonth) }}</h2>
-      <div v-if="transferError" class="alert error" role="alert">{{ transferError }}</div>
-      <div class="form-row">
-        <div>
-          <label for="tr-source">De</label>
-          <select id="tr-source" v-model="transferSource">
-            <option value="" disabled>— enveloppe —</option>
-            <option v-for="o in activeCategoryOptions" :key="o.id" :value="o.id">{{ o.label }}</option>
-          </select>
-        </div>
-        <div>
-          <label for="tr-target">Vers</label>
-          <select id="tr-target" v-model="transferTarget">
-            <option value="" disabled>— enveloppe —</option>
-            <option v-for="o in activeCategoryOptions.filter((o) => o.id !== transferSource)" :key="o.id" :value="o.id">{{ o.label }}</option>
-          </select>
-        </div>
-        <div>
-          <label for="tr-amount">Montant (€)</label>
-          <input id="tr-amount" class="num" type="text" inputmode="decimal" v-model="transferAmountText" placeholder="10,00" />
-        </div>
-        <div>
-          <button type="button" @click="doTransfer">Transférer</button>
-        </div>
-      </div>
-      <p class="muted">
-        Le déplacement préserve le total du mois ciblé ; cliquez sur « Enregistrer » de ce mois pour persister.
-      </p>
-    </div>
   </section>
 </template>
 
 <style scoped>
-.grid-scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+/* CR-1 : la vue remplit la hauteur restante ; la grille défile en interne (deux axes). */
+.budget-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.grid-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+/* CR-1 : Solde (et Dépenses) sur une seule ligne — montant + symbole € sans retour à la ligne. */
+.ynab-grid td.num,
+.ynab-grid th.num { white-space: nowrap; }
 .ynab-grid { width: auto; min-width: 100%; }
 .ynab-grid th.sticky-col,
 .ynab-grid td.sticky-col {
