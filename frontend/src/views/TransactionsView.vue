@@ -161,9 +161,14 @@ async function saveEdit(): Promise<void> {
       </form>
     </div>
 
-    <div class="card">
+    <div class="card card--blue">
+      <div class="section-head">
+        <span class="icon-badge ib-blue"><IconAction name="chart" :size="16" /></span>
+        <h2>Liste des transactions</h2>
+        <p class="sub">Dépenses, revenus et transferts — actions en icônes</p>
+      </div>
       <p v-if="store.transactions.length === 0" class="muted">Aucune transaction{{ applied ? ' pour ces filtres' : '' }}.</p>
-      <table v-else>
+      <table v-else class="banded banded-blue">
         <thead>
           <tr><th>Date</th><th>Compte</th><th>Enveloppe</th><th>Bénéficiaire</th><th>Type</th><th class="num">Montant</th><th>Note</th><th>Actions</th></tr>
         </thead>

@@ -66,7 +66,7 @@ async function submit(): Promise<void> {
     <div v-if="formError" class="alert error" role="alert">{{ formError }}</div>
     <div v-if="saved" class="alert info" role="status">Transaction enregistrée ✓</div>
 
-    <form class="card" @submit.prevent="submit">
+    <form class="card card--green" @submit.prevent="submit">
       <fieldset style="border:0; padding:0; margin:0">
         <legend class="muted" style="font-size:0.85rem">Type</legend>
         <label style="display:inline-flex; align-items:center; gap:6px; margin-right:16px">

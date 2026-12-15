@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
+import IconAction from '../components/IconAction.vue';
 import { formatMins, parseAmountInput } from '../utils/money.js';
 
 const store = useBudgetStore();
@@ -125,8 +126,12 @@ async function confirmRenameGroup(id: string): Promise<void> {
     <h1>Comptes &amp; enveloppes</h1>
     <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
 
-    <div class="card">
-      <h2>Comptes</h2>
+    <div class="card card--teal">
+      <div class="section-head">
+        <span class="icon-badge ib-teal"><IconAction name="wallet" :size="16" /></span>
+        <h2>Comptes</h2>
+        <p class="sub">Comptes bancaires et soldes</p>
+      </div>
       <form class="form-row" @submit.prevent="addAccount">
         <div>
           <label for="acc-name">Nom du compte</label>
@@ -141,7 +146,7 @@ async function confirmRenameGroup(id: string): Promise<void> {
         </div>
       </form>
       <p v-if="store.accounts.length === 0" class="muted">Aucun compte.</p>
-      <table v-else>
+      <table v-else class="banded banded-teal">
         <thead>
           <tr><th>Nom</th><th class="num">Solde initial</th><th>État</th><th>Actions</th></tr>
         </thead>
@@ -168,8 +173,12 @@ async function confirmRenameGroup(id: string): Promise<void> {
       </table>
     </div>
 
-    <div class="card">
-      <h2>Groupes d'enveloppes</h2>
+    <div class="card card--teal">
+      <div class="section-head">
+        <span class="icon-badge ib-teal"><IconAction name="grid" :size="16" /></span>
+        <h2>Groupes d'enveloppes</h2>
+        <p class="sub">Groupes et enveloppes du budget</p>
+      </div>
       <form class="form-row" @submit.prevent="addGroup">
         <div>
           <label for="grp-name">Nom du groupe</label>

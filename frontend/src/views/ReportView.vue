@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
+import IconAction from '../components/IconAction.vue';
 import { formatMins } from '../utils/money.js';
 import { currentMonthKey, lastDayOfMonth } from '../utils/dates.js';
 
@@ -42,6 +43,11 @@ const rows = computed<ReportRow[]>(() => {
 
 const grandTotal = computed(() => rows.value.reduce((sum, r) => sum + r.totalMins, 0));
 
+// CR-3 FR-14 : part du total par enveloppe (barre de progression, comme % USED de l'affiche).
+function pctOf(r: ReportRow): number {
+  return grandTotal.value > 0 ? Math.round((r.totalMins / grandTotal.value) * 100) : 0;
+}
+
 async function load(): Promise<void> {
   await store.loadTransactions({ from: from.value || undefined, to: to.value || undefined, type: 'expense' });
   loaded.value = true;
@@ -69,24 +75,34 @@ async function load(): Promise<void> {
       </form>
     </div>
 
-    <div class="card">
+    <div class="card card--purple">
+      <div class="section-head">
+        <span class="icon-badge ib-purple"><IconAction name="target" :size="16" /></span>
+        <h2>Dépenses par enveloppe</h2>
+        <p class="sub">Part du total et montant par enveloppe sur la période</p>
+      </div>
       <p v-if="!loaded" class="muted">Choisissez une période puis « Calculer ».</p>
       <template v-else>
         <p v-if="rows.length === 0" class="muted">Aucune dépense sur la période.</p>
-        <table v-else>
+        <table v-else class="banded banded-purple">
           <thead>
-            <tr><th>Enveloppe</th><th class="num">Nb</th><th class="num">Total dépenses</th></tr>
+            <tr><th>Enveloppe</th><th class="num">Nb</th><th class="num">Total dépenses</th><th class="num">% du total</th></tr>
           </thead>
           <tbody>
             <tr v-for="r in rows" :key="r.categoryId">
               <td>{{ r.label }}</td>
               <td class="num">{{ r.count }}</td>
               <td class="num">{{ formatMins(r.totalMins) }}</td>
+              <td class="num">
+                <span class="bar" role="img" :aria-label="`${pctOf(r)} % du total`"><span :style="{ width: `${pctOf(r)}%` }"></span></span>
+                {{ pctOf(r) }} %
+              </td>
             </tr>
-            <tr>
+            <tr class="total-row">
               <th>Total</th>
               <th class="num"></th>
               <th class="num">{{ formatMins(grandTotal) }}</th>
+              <th class="num"></th>
             </tr>
           </tbody>
         </table>

@@ -393,6 +393,8 @@ onMounted(() => {
 .ynab-grid td.num input.num:hover { border-color: var(--border); }
 .ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; }
 .ynab-grid thead tr:first-child th { position: sticky; top: 0; z-index: 3; background: var(--card); }
+/* CR-3 FR-14 : bandeau orange (famille « budget » de l'affiche) sur la ligne des sous-en-têtes. */
+.ynab-grid thead tr:nth-child(2) th { background: var(--orange); color: #fff; }
 .ynab-grid thead tr:first-child th.focused-month { background: #1668b3; }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .rta.negative { color: var(--danger); font-weight: 700; }
