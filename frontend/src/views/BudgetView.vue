@@ -91,6 +91,127 @@ function focusMonth(m: string): void {
   focusedMonth.value = m;
 }
 
+// --- CR-5 FR-16 : recherche, tri, repli de groupe, édition inline des labels, modale d'ajout ---
+
+/** Recherche d'enveloppe par label (A1 : filtrage client ; un groupe reste visible si ≥ 1 enveloppe correspond). */
+const search = ref('');
+/** 0 = ordre du plan ; 1 = A→Z ; 2 = Z→A (A3 : glyphe de tri de l'en-tête ENVELOPPES). */
+const sortMode = ref<0 | 1 | 2>(0);
+/** Groupes repliés (A2 : chevron des lignes de groupe). */
+const collapsed = ref<Record<string, boolean>>({});
+
+const editingCat = ref<{ id: string; text: string } | null>(null);
+const editingGroup = ref<{ id: string; text: string } | null>(null);
+
+/** Lignes affichées (recherche + tri), dérivées du mois ciblé. */
+const rows = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  const src = budgets.value[focusedMonth.value]?.groups ?? [];
+  return src
+    .map((g) => {
+      let cats = g.categories;
+      if (q) cats = cats.filter((c) => c.name.toLowerCase().includes(q));
+      if (sortMode.value !== 0) {
+        cats = [...cats].sort((a, b) =>
+          sortMode.value === 1 ? a.name.localeCompare(b.name, 'fr') : b.name.localeCompare(a.name, 'fr'),
+        );
+      }
+      return { group: g, cats };
+    })
+    .filter((r) => !q || r.cats.length > 0);
+});
+
+function toggleSort(): void {
+  sortMode.value = ((sortMode.value + 1) % 3) as 0 | 1 | 2;
+}
+
+function toggleGroup(groupId: string): void {
+  collapsed.value = { ...collapsed.value, [groupId]: !collapsed.value[groupId] };
+}
+
+/** Édition inline d'un label (enveloppe ou groupe) — même motif qu'AccountsView (CR-4). */
+function startEditCat(id: string, name: string): void {
+  editingCat.value = { id, text: name };
+}
+function startEditGroup(id: string, name: string): void {
+  editingGroup.value = { id, text: name };
+}
+async function confirmEditCat(): Promise<void> {
+  const e = editingCat.value;
+  editingCat.value = null;
+  if (!e || !e.text.trim()) return;
+  try {
+    await store.renameCategory(e.id, e.text.trim());
+  } catch (err) {
+    store.error = err instanceof Error ? err.message : String(err);
+  }
+}
+async function confirmEditGroup(): Promise<void> {
+  const e = editingGroup.value;
+  editingGroup.value = null;
+  if (!e || !e.text.trim()) return;
+  try {
+    await store.renameGroup(e.id, e.text.trim());
+  } catch (err) {
+    store.error = err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** Valeur d'affichage d'un montant de colonne (pastille Solde / zéro atténué, design de référence). */
+function amountClass(v: number): Record<string, boolean> {
+  return { zero: v === 0 };
+}
+function balanceClass(v: number): Record<string, boolean> {
+  return { zero: v === 0, 'pill-pos': v > 0, 'pill-neg': v < 0 };
+}
+
+// --- modale « Ajouter une enveloppe » (CR-5 : groupe existant ou nouveau groupe + enveloppe) ---
+
+const NEW_GROUP = '__new__';
+const addOpen = ref(false);
+const addGroupId = ref('');
+const addNewGroupName = ref('');
+const addCatName = ref('');
+const addError = ref<string | null>(null);
+const addDialogRef = ref<HTMLElement | null>(null);
+
+watch(addOpen, (v) => {
+  if (v) void nextTick(() => addDialogRef.value?.querySelector<HTMLInputElement>('input, select')?.focus());
+});
+
+function openAdd(): void {
+  addGroupId.value = store.groups[0]?.id ?? NEW_GROUP;
+  addNewGroupName.value = '';
+  addCatName.value = '';
+  addError.value = null;
+  addOpen.value = true;
+}
+
+async function confirmAdd(): Promise<void> {
+  if (!addCatName.value.trim()) {
+    addError.value = 'Saisissez un nom d\'enveloppe.';
+    return;
+  }
+  try {
+    let gid = addGroupId.value;
+    if (gid === NEW_GROUP) {
+      if (!addNewGroupName.value.trim()) {
+        addError.value = 'Saisissez un nom de groupe.';
+        return;
+      }
+      await store.createGroup(addNewGroupName.value.trim());
+      const g = store.groups.find((x) => x.name === addNewGroupName.value.trim());
+      if (!g) throw new Error('Groupe introuvable après création');
+      gid = g.id;
+    }
+    await store.createCategory(gid, addCatName.value.trim());
+    addOpen.value = false;
+    void loadWindow(); // la nouvelle enveloppe apparaît dans la grille
+  } catch (err) {
+    store.error = err instanceof Error ? err.message : String(err);
+  }
+}
+
 // --- totaux d'en-tête / lignes de groupe ---
 
 function rtaOf(m: string): number {
@@ -140,9 +261,8 @@ function isDirty(m: string): boolean {
 
 // --- actions par mois ---
 
-function setBudgeted(m: string, categoryId: string, text: string): void {
-  const mins = parseAmountInput(text);
-  setBuffer(m, { ...allocationsOf(m), [categoryId]: mins ?? 0 });
+function setBudgeted(m: string, next: Allocations): void {
+  setBuffer(m, next);
 }
 
 // --- saisie des montants Budgetisé (UX-1 : ne jamais écraser la frappe en cours) ---
@@ -165,7 +285,7 @@ function displayValue(m: string, categoryId: string): string {
 function onBudgetInput(m: string, categoryId: string, text: string): void {
   typingKey.value = inputKey(m, categoryId);
   typingText.value = { ...typingText.value, [inputKey(m, categoryId)]: text };
-  setBudgeted(m, categoryId, text);
+  setBudgeted(m, { ...allocationsOf(m), [categoryId]: parseAmountInput(text) ?? 0 });
 }
 
 function onBudgetBlur(m: string, categoryId: string): void {
@@ -248,10 +368,16 @@ onMounted(() => {
 
 <template>
   <section class="budget-view">
-    <div class="month-nav">
-      <button class="secondary" aria-label="Mois précédent" @click="slide(-1)">‹</button>
-      <h1>Budget — {{ monthLabel(months[0]!) }} → {{ monthLabel(months[12]!) }}</h1>
-      <button class="secondary" aria-label="Mois suivant" @click="slide(1)">›</button>
+    <div class="budget-toolbar">
+      <div class="month-nav">
+        <button class="secondary" aria-label="Mois précédent" @click="slide(-1)">‹</button>
+        <h1>Budget — {{ monthLabel(months[0]!) }} → {{ monthLabel(months[12]!) }}</h1>
+        <button class="secondary" aria-label="Mois suivant" @click="slide(1)">›</button>
+      </div>
+      <div class="toolbar-controls">
+        <input type="search" v-model="search" placeholder="Rechercher…" aria-label="Rechercher une enveloppe" />
+        <button type="button" @click="openAdd">+ Ajouter une enveloppe</button>
+      </div>
     </div>
 
     <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
@@ -261,7 +387,16 @@ onMounted(() => {
       <table class="ynab-grid">
         <thead>
           <tr>
-            <th class="sticky-col">Enveloppes</th>
+            <th class="sticky-col">
+              Enveloppes
+              <button
+                type="button"
+                class="icon-btn"
+                :aria-label="`Trier les enveloppes (ordre actuel : ${sortMode === 0 ? 'plan' : sortMode === 1 ? 'A→Z' : 'Z→A'})`"
+                :title="`Trier les enveloppes (${sortMode === 0 ? 'A→Z' : sortMode === 1 ? 'Z→A' : 'plan'})`"
+                @click="toggleSort"
+              ><IconAction name="sort" /></button>
+            </th>
             <th
               v-for="m in months"
               :key="`h-${m}`"
@@ -301,40 +436,71 @@ onMounted(() => {
           </tr>
         </thead>
         <tbody>
-          <template v-for="g in budgets[focusedMonth]?.groups ?? []" :key="g.group_id">
+          <template v-for="r in rows" :key="r.group.group_id">
             <tr class="group-row">
-              <td class="sticky-col"><strong>{{ g.name }}</strong></td>
-              <template v-for="m in months" :key="`g-${g.group_id}-${m}`">
-                <td class="num"><strong>{{ formatMins(groupTotalsOf(g.group_id, m).budgeted) }}</strong></td>
-                <td class="num"><strong>{{ formatMins(-groupTotalsOf(g.group_id, m).spent) }}</strong></td>
-                <td class="num"><strong>{{ formatMins(groupTotalsOf(g.group_id, m).balance) }}</strong></td>
-              </template>
-            </tr>
-            <tr v-for="c in g.categories" :key="`${g.group_id}-${c.category_id}`">
               <td class="sticky-col">
-                {{ c.name }}
-                <span v-if="c.deleted" class="badge">supprimée</span>
+                <button
+                  type="button"
+                  class="icon-btn chevron-btn"
+                  :class="{ collapsed: collapsed[r.group.group_id] }"
+                  :aria-label="collapsed[r.group.group_id] ? `Déplier le groupe ${r.group.name}` : `Replier le groupe ${r.group.name}`"
+                  @click="toggleGroup(r.group.group_id)"
+                ><IconAction name="chevron" /></button>
+                <template v-if="editingGroup?.id === r.group.group_id">
+                  <input type="text" v-model="editingGroup.text" @keyup.enter="confirmEditGroup" @keyup.esc="editingGroup = null" aria-label="Nouveau nom du groupe" />
+                  <button type="button" class="icon-btn" aria-label="Valider le nouveau nom" title="Valider le nouveau nom" @click="confirmEditGroup"><IconAction name="check" /></button>
+                </template>
+                <button v-else type="button" class="label-link" @click="startEditGroup(r.group.group_id, r.group.name)">{{ r.group.name }}</button>
               </td>
-              <template v-for="m in months" :key="`${g.group_id}-${c.category_id}-${m}`">
-                <td class="num">
-                  <input
-                    class="num"
-                    type="text"
-                    inputmode="decimal"
-                    :aria-label="`Allocation de ${c.name} (${shortMonthLabel(m)})`"
-                    :value="displayValue(m, c.category_id)"
-                    @input="onBudgetInput(m, c.category_id, ($event.target as HTMLInputElement).value)"
-                    @blur="onBudgetBlur(m, c.category_id)"
-                  />
-                </td>
-                <td class="num">{{ formatMins(-(catIndex[m]![c.category_id]?.spent_mins ?? 0)) }}</td>
-                <td class="num" :class="{ negative: (catIndex[m]![c.category_id]?.balance_mins ?? 0) < 0 }">
-                  {{ formatMins(catIndex[m]![c.category_id]?.balance_mins ?? 0) }}
-                </td>
+              <template v-for="m in months" :key="`g-${r.group.group_id}-${m}`">
+                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).budgeted), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(groupTotalsOf(r.group.group_id, m).budgeted) }}</strong></td>
+                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).spent), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(-groupTotalsOf(r.group.group_id, m).spent) }}</strong></td>
+                <td class="num" :class="[balanceClass(groupTotalsOf(r.group.group_id, m).balance), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(groupTotalsOf(r.group.group_id, m).balance) }}</strong></td>
               </template>
             </tr>
+            <template v-if="!collapsed[r.group.group_id]">
+              <tr v-for="c in r.cats" :key="`${r.group.group_id}-${c.category_id}`">
+                <td class="sticky-col">
+                  <template v-if="editingCat?.id === c.category_id">
+                    <input type="text" v-model="editingCat.text" @keyup.enter="confirmEditCat" @keyup.esc="editingCat = null" :aria-label="`Nouveau nom pour ${c.name}`" />
+                    <button type="button" class="icon-btn" aria-label="Valider le nouveau nom" title="Valider le nouveau nom" @click="confirmEditCat"><IconAction name="check" /></button>
+                  </template>
+                  <button v-else type="button" class="label-link" @click="startEditCat(c.category_id, c.name)">
+                    {{ c.name }}
+                    <span v-if="c.deleted" class="badge">supprimée</span>
+                  </button>
+                </td>
+                <template v-for="m in months" :key="`${r.group.group_id}-${c.category_id}-${m}`">
+                  <td class="num" :class="[amountClass(allocationsOf(m)[c.category_id] ?? 0), { 'focused-col': m === focusedMonth }]">
+                    <input
+                      class="num"
+                      type="text"
+                      inputmode="decimal"
+                      :aria-label="`Allocation de ${c.name} (${shortMonthLabel(m)})`"
+                      :value="displayValue(m, c.category_id)"
+                      @input="onBudgetInput(m, c.category_id, ($event.target as HTMLInputElement).value)"
+                      @blur="onBudgetBlur(m, c.category_id)"
+                    />
+                  </td>
+                  <td class="num" :class="[amountClass(catIndex[m]![c.category_id]?.spent_mins ?? 0), { 'focused-col': m === focusedMonth }]">{{ formatMins(-(catIndex[m]![c.category_id]?.spent_mins ?? 0)) }}</td>
+                  <td class="num" :class="[balanceClass(catIndex[m]![c.category_id]?.balance_mins ?? 0), { 'focused-col': m === focusedMonth }]">
+                    {{ formatMins(catIndex[m]![c.category_id]?.balance_mins ?? 0) }}
+                  </td>
+                </template>
+              </tr>
+            </template>
           </template>
         </tbody>
+        <tfoot>
+          <tr class="totals-row">
+            <th class="sticky-col">TOTAL</th>
+            <template v-for="m in months" :key="`f-${m}`">
+              <th class="num">{{ formatMins(budgetedTotalOf(m)) }}</th>
+              <th class="num">{{ formatMins(-spentTotalOf(m)) }}</th>
+              <th class="num">{{ formatMins(balanceTotalOf(m)) }}</th>
+            </template>
+          </tr>
+        </tfoot>
       </table>
     </div>
 
@@ -359,12 +525,49 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <div
+      v-if="addOpen"
+      ref="addDialogRef"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Ajouter une enveloppe"
+      @keydown.esc="addOpen = false"
+    >
+      <form class="modal" @submit.prevent="confirmAdd">
+        <h2>Ajouter une enveloppe</h2>
+        <div>
+          <label for="add-group">Groupe</label>
+          <select id="add-group" v-model="addGroupId">
+            <option v-for="g in store.groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+            <option :value="NEW_GROUP">Nouveau groupe…</option>
+          </select>
+        </div>
+        <div v-if="addGroupId === NEW_GROUP">
+          <label for="add-group-name">Nom du nouveau groupe</label>
+          <input id="add-group-name" type="text" v-model="addNewGroupName" placeholder="Ex. Vie courante" />
+        </div>
+        <div>
+          <label for="add-cat-name">Nom de l'enveloppe</label>
+          <input id="add-cat-name" type="text" v-model="addCatName" placeholder="Ex. Courses" required />
+        </div>
+        <p v-if="addError" class="alert error" role="alert">{{ addError }}</p>
+        <div class="modal-actions">
+          <button type="submit">Ajouter</button>
+          <button type="button" class="secondary" @click="addOpen = false">Annuler</button>
+        </div>
+      </form>
+    </div>
   </section>
 </template>
 
 <style scoped>
 /* CR-1 : la vue remplit la hauteur restante ; la grille défile en interne (deux axes). */
 .budget-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.budget-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.toolbar-controls { display: flex; align-items: center; gap: 8px; }
+.toolbar-controls input[type="search"] { width: 220px; }
 .grid-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
 /* CR-1 : Solde (et Dépenses) sur une seule ligne — montant + symbole € sans retour à la ligne. */
 .ynab-grid td.num,
@@ -375,11 +578,13 @@ onMounted(() => {
   position: sticky; left: 0; background: var(--card); z-index: 2;
   border-right: 1px solid var(--border);
 }
-.ynab-grid th.focused-month { background: #1668b3; color: #fff; text-transform: none; }
+/* CR-5 : mois ciblé = contour bleu + teinte pâle de la colonne (design de référence). */
+.ynab-grid th.focused-month { background: #eaf1fb; color: var(--blue); text-transform: none; outline: 2px solid var(--blue); outline-offset: -2px; }
+.ynab-grid .focused-col { background: #f3f7fd; }
 .ynab-grid thead th { vertical-align: top; }
 .ynab-grid thead input.num { width: 90px; }
 .month-label { background: transparent; color: inherit; padding: 0; font-weight: 700; text-transform: none; }
-.month-label.focused-month { color: #fff; }
+.month-label.focused-month { color: var(--blue); }
 .carry { margin-left: 6px; }
 /* CR-2 FR-13 : passe design « feuille de calcul » */
 .ynab-grid td.num,
@@ -393,11 +598,18 @@ onMounted(() => {
 .ynab-grid td.num input.num:hover { border-color: var(--border); }
 .ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; }
 .ynab-grid thead tr:first-child th { position: sticky; top: 0; z-index: 3; background: var(--card); }
-/* CR-3 FR-14 : bandeau orange (famille « budget » de l'affiche) sur la ligne des sous-en-têtes. */
-.ynab-grid thead tr:nth-child(2) th { background: var(--orange); color: #fff; }
-.ynab-grid thead tr:first-child th.focused-month { background: #1668b3; }
+.ynab-grid thead tr:first-child th.focused-month { background: #eaf1fb; }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .rta.negative { color: var(--danger); font-weight: 700; }
-.focused-month .rta { color: #dfe9f5; }
-.focused-month .rta.negative { color: #ffd7d2; }
+.focused-month .rta { color: var(--blue); }
+.focused-month .rta.negative { color: var(--danger); }
+/* CR-5 FR-16 : pastilles de solde, zéros atténués, ligne TOTAL, chevron, labels cliquables. */
+.ynab-grid td.num.zero { color: var(--muted); }
+.ynab-grid td.num.pill-pos { background: var(--green-tint); color: var(--green); }
+.ynab-grid td.num.pill-neg { background: #fdecea; color: var(--danger); }
+tfoot .totals-row th { border-top: 2px solid var(--border); background: var(--bg); }
+.chevron-btn svg { transition: transform 0.12s ease; }
+.chevron-btn.collapsed svg { transform: rotate(-90deg); }
+.label-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; text-align: left; }
+.label-link:hover { color: var(--accent); }
 </style>

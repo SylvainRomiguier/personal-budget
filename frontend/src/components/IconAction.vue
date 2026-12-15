@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Icônes inline (CR-2 FR-12) — trait currentColor, aucune dépendance. */
-type IconName = 'edit' | 'trash' | 'carry' | 'wallet' | 'chart' | 'target' | 'grid' | 'plus' | 'archive' | 'check';
+type IconName = 'edit' | 'trash' | 'carry' | 'wallet' | 'chart' | 'target' | 'grid' | 'plus' | 'archive' | 'check' | 'sort' | 'chevron';
 const props = withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 
 const PATHS: Record<IconName, string[]> = {
@@ -22,6 +22,9 @@ const PATHS: Record<IconName, string[]> = {
   plus: ['M12 5v14', 'M5 12h14'],
   check: ['M20 6L9 17l-5-5'],
   archive: ['M3 4h18v4H3z', 'M5 8v12h14V8', 'M10 12h4'],
+  // CR-5 FR-16 : glyphe de tri et chevron de repli de groupe.
+  sort: ['M7 4v16', 'M3 8l4-4 4 4', 'M17 20V4', 'M13 16l4 4 4-4'],
+  chevron: ['M6 9l6 6 6-6'],
 };
 </script>
 

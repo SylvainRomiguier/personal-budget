@@ -22,6 +22,10 @@ vi.mock('../src/api/client.js', () => ({
     patchTransaction: vi.fn(async () => ({ transaction: {} })),
     deleteTransaction: vi.fn(async () => undefined),
     setAllocations: vi.fn(async () => null),
+    createCategory: vi.fn(async () => ({ category: {} })),
+    createGroup: vi.fn(async () => ({ group: {} })),
+    renameCategory: vi.fn(async () => undefined),
+    renameGroup: vi.fn(async () => undefined),
     getBudget: vi.fn(async (m: string) => monthData[m] ?? emptyBudget(m)),
   },
 }));
@@ -240,6 +244,95 @@ describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', 
     await input.trigger('input');
     await wrapper.find(sel).trigger('blur');
     expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(formatMins(0).replace(' €', ''));
+  });
+});
+
+describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajout, TOTAL', () => {
+  it('la recherche filtre les lignes d\'enveloppes par label', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, { cat1: 1000 });
+    const wrapper = await mountView();
+    expect(wrapper.text()).toContain('Courses');
+    await wrapper.find('input[aria-label="Rechercher une enveloppe"]').setValue('lois');
+    expect(wrapper.text()).toContain('Loisirs');
+    expect(wrapper.text()).not.toContain('Courses');
+    // le groupe reste visible car au moins une enveloppe correspond (A1)
+    expect(wrapper.text()).toContain('Vie courante');
+  });
+
+  it('le chevron d\'un groupe replie puis déplie ses enveloppes', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    const input = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    expect(wrapper.find(input).exists()).toBe(true);
+    await wrapper.find('button[aria-label="Replier le groupe Vie courante"]').trigger('click');
+    expect(wrapper.find(input).exists()).toBe(false);
+    expect(wrapper.find('button[aria-label="Déplier le groupe Vie courante"]').exists()).toBe(true);
+    await wrapper.find('button[aria-label="Déplier le groupe Vie courante"]').trigger('click');
+    expect(wrapper.find(input).exists()).toBe(true);
+  });
+
+  it('cliquer un label d\'enveloppe ouvre l\'édition inline ; Entrée renomme', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    // premier label-link = groupe, second = première enveloppe
+    await wrapper.findAll('.label-link').at(1)!.trigger('click');
+    const input = wrapper.find('input[aria-label="Nouveau nom pour Courses"]');
+    expect(input.exists()).toBe(true);
+    await input.setValue('Courses 2');
+    await input.trigger('keyup.enter');
+    await flushPromises();
+    expect(api.renameCategory).toHaveBeenCalledWith('cat1', 'Courses 2');
+  });
+
+  it('cliquer un label de groupe ouvre l\'édition inline ; Entrée renomme', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    await wrapper.findAll('.label-link').at(0)!.trigger('click');
+    const input = wrapper.find('input[aria-label="Nouveau nom du groupe"]');
+    expect(input.exists()).toBe(true);
+    await input.setValue('Vie commune');
+    await input.trigger('keyup.enter');
+    await flushPromises();
+    expect(api.renameGroup).toHaveBeenCalledWith('grp1', 'Vie commune');
+  });
+
+  it('la modale « Ajouter une enveloppe » crée une enveloppe dans un groupe existant', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    await wrapper.findAll('button').find((b) => b.text() === '+ Ajouter une enveloppe')!.trigger('click');
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(true);
+    await wrapper.find('#add-cat-name').setValue('Courses');
+    await wrapper.find('form.modal button[type="submit"]').trigger('submit');
+    await flushPromises();
+    expect(api.createCategory).toHaveBeenCalledWith({ group_id: 'grp1', name: 'Courses' });
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
+    expect(wrapper.find('.alert.info').text()).toContain('Enveloppe « Courses » ajoutée');
+  });
+
+  it('la modale crée aussi un nouveau groupe quand « Nouveau groupe… » est choisi', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    await wrapper.findAll('button').find((b) => b.text() === '+ Ajouter une enveloppe')!.trigger('click');
+    await wrapper.find('#add-group').setValue('__new__');
+    expect(wrapper.find('#add-group-name').exists()).toBe(true);
+    await wrapper.find('#add-group-name').setValue('Transport');
+    await wrapper.find('#add-cat-name').setValue('Essence');
+    vi.mocked(api.listGroups).mockResolvedValue({
+      groups: [...groups, { id: 'grp2', name: 'Transport', position: 1, deleted_at: null }],
+    });
+    await wrapper.find('form.modal button[type="submit"]').trigger('submit');
+    await flushPromises();
+    expect(api.createGroup).toHaveBeenCalledWith('Transport');
+    expect(api.createCategory).toHaveBeenCalledWith({ group_id: 'grp2', name: 'Essence' });
+  });
+
+  it('affiche une ligne TOTAL en pied de grille avec les sommes par colonne', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, { cat1: 40000 }, { cat1: 15000 });
+    const wrapper = await mountView();
+    const foot = wrapper.find('tfoot .totals-row');
+    expect(foot.exists()).toBe(true);
+    expect(foot.text()).toContain(formatMins(40000));
+    expect(foot.text()).toContain(formatMins(-15000));
   });
 });
 
