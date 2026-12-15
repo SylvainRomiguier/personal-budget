@@ -109,6 +109,7 @@ export const useBudgetStore = defineStore('budget', () => {
   async function createAccount(name: string, openingBalanceMins?: number): Promise<void> {
     clearMessages();
     await api.createAccount({ name, opening_balance_mins: openingBalanceMins });
+    info.value = `Compte « ${name} » ajouté`; // CR-4 FR-15 : retour positif après création
     await loadAccounts();
   }
 
@@ -127,6 +128,7 @@ export const useBudgetStore = defineStore('budget', () => {
   async function createGroup(name: string): Promise<void> {
     clearMessages();
     await api.createGroup(name);
+    info.value = `Groupe « ${name} » ajouté`; // CR-4 FR-15
     await loadStructure();
   }
 
@@ -145,6 +147,8 @@ export const useBudgetStore = defineStore('budget', () => {
   async function createCategory(groupId: string, name: string): Promise<void> {
     clearMessages();
     await api.createCategory({ group_id: groupId, name });
+    const g = groups.value.find((x) => x.id === groupId); // CR-4 FR-15
+    info.value = `Enveloppe « ${name} » ajoutée${g ? ` à ${g.name}` : ''}`;
     await loadStructure();
   }
 

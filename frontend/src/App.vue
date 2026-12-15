@@ -167,6 +167,13 @@ table.banded tbody tr.total-row th { background: rgb(255 255 255 / 85%); border-
 .kpi .label { margin: 0; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .kpi .value { margin: 2px 0 0; font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
+/* CR-4 FR-15 : actions en icônes alignées à droite, blocs de groupe lisibles. */
+button.icon-btn.danger:hover { color: var(--danger); background: #fdecea; }
+th.actions-col, td.actions-col { text-align: right; width: 1%; white-space: nowrap; }
+.head-actions { margin-left: auto; display: inline-flex; gap: 4px; }
+.group-block { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.section-head h2.keep-case { text-transform: none; }
+
 /* Barre de progression linéaire (comme % USED / PROGRESS de l'affiche). */
 .bar { display: inline-block; vertical-align: middle; width: 90px; height: 8px; border-radius: 999px; background: #e6e8f0; overflow: hidden; }
 .bar > span { display: block; height: 100%; border-radius: 999px; background: var(--green); }

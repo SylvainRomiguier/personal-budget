@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Icônes inline (CR-2 FR-12) — trait currentColor, aucune dépendance. */
-type IconName = 'edit' | 'trash' | 'carry' | 'wallet' | 'chart' | 'target' | 'grid';
+type IconName = 'edit' | 'trash' | 'carry' | 'wallet' | 'chart' | 'target' | 'grid' | 'plus' | 'archive' | 'check';
 const props = withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 
 const PATHS: Record<IconName, string[]> = {
@@ -18,6 +18,10 @@ const PATHS: Record<IconName, string[]> = {
   chart: ['M18 20V10', 'M12 20V4', 'M6 20v-6'],
   target: ['M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0', 'M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0', 'M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0'],
   grid: ['M3 3h18v18H3z', 'M3 9h18', 'M3 15h18', 'M9 3v18'],
+  // CR-4 FR-15 : icônes de la page « Comptes & enveloppes ».
+  plus: ['M12 5v14', 'M5 12h14'],
+  check: ['M20 6L9 17l-5-5'],
+  archive: ['M3 4h18v4H3z', 'M5 8v12h14V8', 'M10 12h4'],
 };
 </script>
 
