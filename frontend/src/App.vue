@@ -1,23 +1,13 @@
 <script setup lang="ts">
-import { RouterLink, RouterView, useRoute } from 'vue-router';
-import IconAction from './components/IconAction.vue';
+import { RouterView, useRoute } from 'vue-router';
+import AppSidebar from './components/AppSidebar.vue';
 
 const route = useRoute();
 </script>
 
 <template>
   <div class="app" :class="{ 'app-full': route.name === 'budget' }">
-    <header class="topbar">
-      <span class="brand"><span class="icon-badge ib-green"><IconAction name="wallet" :size="18" /></span> Personal Budget</span>
-      <nav>
-        <RouterLink to="/">Tableau de bord</RouterLink>
-        <RouterLink to="/saisie">Saisie</RouterLink>
-        <RouterLink to="/budget">Budget mensuel</RouterLink>
-        <RouterLink to="/comptes">Comptes &amp; enveloppes</RouterLink>
-        <RouterLink to="/transactions">Transactions</RouterLink>
-        <RouterLink to="/rapport">Rapport</RouterLink>
-      </nav>
-    </header>
+    <AppSidebar />
     <main>
       <RouterView />
     </main>
@@ -53,21 +43,11 @@ body {
   background: var(--bg);
   color: var(--text);
 }
-.app { min-height: 100vh; display: flex; flex-direction: column; }
-.topbar {
-  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
-  padding: 12px 24px; background: var(--card); border-bottom: 1px solid var(--border);
-  position: sticky; top: 0;
-}
+.app { min-height: 100vh; display: flex; flex-direction: row; align-items: stretch; }
 .brand { font-weight: 700; }
-.topbar nav { display: flex; gap: 4px; flex-wrap: wrap; }
-.topbar nav a {
-  padding: 6px 12px; border-radius: 8px; text-decoration: none; color: var(--muted);
-}
-.topbar nav a.router-link-active { background: var(--accent); color: #fff; }
-main { flex: 1; padding: 24px; max-width: 1100px; width: 100%; margin: 0 auto; }
+main { flex: 1; padding: 24px; max-width: 1100px; width: 100%; margin: 0 auto; overflow-y: auto; }
 /* CR-1 : la vue Budget mensuel occupe tout largeur × tout hauteur (la grille défile en interne). */
-.app.app-full { height: 100vh; }
+.app.app-full { height: 100vh; overflow: hidden; }
 .app.app-full main { max-width: none; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .card {
   background: var(--card); border: 1px solid var(--border); border-radius: 12px;
