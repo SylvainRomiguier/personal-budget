@@ -169,6 +169,18 @@ CREATE TABLE imported_transactions (   -- suivi des imports CSV pour déduplicat
 );
 ```
 
+### 4.4 v3 — YNAB4 (drapeaux on_budget / cleared, import CSV)
+
+- `accounts.on_budget` (0/1) : compte dans le budget ou hors budget ; seule une dépense sur
+  un compte on-budget exige une enveloppe (les comptes hors budget ne sont pas contraints).
+- `transactions.cleared` (0/1) : transaction réglée (provenant d'un import) ou non (saisie
+  manuelle = non réglée par défaut).
+- Clôture d'un compte = `closed_at` (soft delete), pas de drapeau supplémentaire.
+- Table `imported_transactions (batch_id, fingerprint)` : déduplication inter-imports par
+  empreinte sha256 de `date|accountId|amount|note`.
+- Le classement des comptes à l'import (on-budget / hors-budget / clôturés) est piloté par
+  les listes `.env` (YNAB4_ON_BUDGET_ACCOUNTS, YNAB4_OFF_BUDGET_ACCOUNTS, YNAB4_CLOSED_ACCOUNTS).
+
 ## 5. Cas d'usage métier (v1)
 
 | # | Cas d'usage | Règles métier |
@@ -258,3 +270,4 @@ codes HTTP 400 (validation), 404 (inconnu), 409 (conflit métier), 422 (règle m
 | 2026-12-13 | v0.1 — création du document, choix Vue 3 + SQLite, local-only, EUR, UI français |
 | 2026-12-13 | v0.2 — backend Node + Fastify en architecture hexagonale ; période budgétaire = mois civil ; pas de comptes de crédit (soldes négatifs autorisés sur tout compte) ; nom : **Personal Budget** ; pas de git init pour l'instant ; implémentation déléguée à une software factory |
 | 2026-12-13 | v1.0 — validation finale : convention de signe confirmée (dépenses négatives, revenus positifs, transferts = type dédié) ; "Ready to Assign" peut être négatif (alerte sans blocage) ; spécifications figées pour l'implémentation v1 |
+| 2026-12-19 | v3 — YNAB4 : drapeaux on_budget/cleared (migration v3) + imported_transactions (v4) ; import du registre CSV avec classement par `.env` ; chrome YNAB4 (sidebar, registre /compte/:id, barre de mois) |
