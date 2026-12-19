@@ -32,7 +32,7 @@ function tx(date: string, categoryId: string | null, amountMins: number) {
   return {
     id: `${date}-${categoryId ?? 'none'}`, account_id: 'acc1', category_id: categoryId,
     transfer_account_id: null, date, amount_mins: amountMins, type: 'expense' as const,
-    note: null, created_at: '', updated_at: '',
+    note: null, payee: null, created_at: '', updated_at: '',
   };
 }
 
@@ -65,6 +65,11 @@ describe('ReportView — dépenses par enveloppe sur une période (v1)', () => {
     expect(text).toContain('2,50 €');  // cat2
     // ligne de total
     expect(wrapper.text()).toContain('17,50 €');
+    // CR-3 FR-14 : colonne « % du total » avec barre de progression
+    expect(wrapper.text()).toContain('% du total');
+    expect(wrapper.text()).toContain('86 %'); // 15,00 / 17,50
+    expect(wrapper.text()).toContain('14 %'); // 2,50 / 17,50
+    expect(wrapper.findAll('.bar')).toHaveLength(2);
   });
 
   it('exclut les dépenses hors période (filtre client)', async () => {

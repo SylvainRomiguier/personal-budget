@@ -3,7 +3,10 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import BudgetView from '../src/views/BudgetView.vue';
 import { formatMins } from '../src/utils/money.js';
-import { currentMonthKey } from '../src/utils/dates.js';
+import { currentMonthKey, shiftMonth, shortMonthLabel } from '../src/utils/dates.js';
+
+const CURRENT = currentMonthKey();
+const PREV = shiftMonth(CURRENT, -1);
 
 vi.mock('../src/api/client.js', () => ({
   ApiError: class ApiError extends Error {
@@ -14,12 +17,16 @@ vi.mock('../src/api/client.js', () => ({
     listGroups: vi.fn(async () => ({ groups: [] })),
     listCategories: vi.fn(async () => ({ categories: [] })),
     listTransactions: vi.fn(async () => ({ transactions: [] })),
-    getBudget: vi.fn(async () => null),
     getReadyToAssign: vi.fn(async () => null),
     createTransaction: vi.fn(async () => ({ transaction: {} })),
     patchTransaction: vi.fn(async () => ({ transaction: {} })),
     deleteTransaction: vi.fn(async () => undefined),
     setAllocations: vi.fn(async () => null),
+    createCategory: vi.fn(async () => ({ category: {} })),
+    createGroup: vi.fn(async () => ({ group: {} })),
+    renameCategory: vi.fn(async () => undefined),
+    renameGroup: vi.fn(async () => undefined),
+    getBudget: vi.fn(async (m: string) => monthData[m] ?? emptyBudget(m)),
   },
 }));
 
@@ -31,29 +38,48 @@ const categories = [
   { id: 'cat2', group_id: 'grp1', name: 'Loisirs', position: 1, deleted_at: null },
 ];
 
-function budgetFixture(month: string) {
+type MonthFixture = {
+  month: string;
+  totals: { income_mins: number; allocated_mins: number; ready_to_assign_mins: number };
+  groups: Array<{
+    group_id: string;
+    name: string;
+    categories: Array<{
+      category_id: string;
+      name: string;
+      allocated_mins: number;
+      spent_mins: number;
+      remaining_mins: number;
+      balance_mins: number;
+      deleted: boolean;
+    }>;
+  }>;
+};
+
+function emptyBudget(month: string): MonthFixture {
+  return { month, totals: { income_mins: 0, allocated_mins: 0, ready_to_assign_mins: 0 }, groups: [] };
+}
+
+let monthData: Record<string, MonthFixture> = {};
+
+function withAllocations(month: string, allocated: Record<string, number>, spent: Record<string, number> = {}, balance: Record<string, number> = {}): MonthFixture {
   return {
     month,
-    totals: { income_mins: 60000, allocated_mins: 50000, ready_to_assign_mins: 10000 },
+    totals: { income_mins: 0, allocated_mins: 0, ready_to_assign_mins: 0 },
     groups: [{
       group_id: 'grp1',
       name: 'Vie courante',
-      categories: [
-        { category_id: 'cat1', name: 'Courses', allocated_mins: 40000, spent_mins: 15000, remaining_mins: 25000, deleted: false },
-        { category_id: 'cat2', name: 'Loisirs', allocated_mins: 10000, spent_mins: 0, remaining_mins: 10000, deleted: false },
-      ],
+      categories: categories.map((c) => ({
+        category_id: c.id,
+        name: c.name,
+        allocated_mins: allocated[c.id] ?? 0,
+        spent_mins: spent[c.id] ?? 0,
+        remaining_mins: (allocated[c.id] ?? 0) - (spent[c.id] ?? 0),
+        balance_mins: balance[c.id] ?? 0,
+        deleted: false,
+      })),
     }],
   };
-}
-
-function mockData(rtaMins = 10000) {
-  vi.mocked(api.listGroups).mockResolvedValue({ groups });
-  vi.mocked(api.listCategories).mockResolvedValue({ categories });
-  vi.mocked(api.getBudget).mockResolvedValue(budgetFixture(currentMonthKey()) as never);
-  vi.mocked(api.getReadyToAssign).mockResolvedValue({
-    month: currentMonthKey(), income_mins: 60000, allocated_mins: 50000, ready_to_assign_mins: rtaMins,
-  } as never);
-  vi.mocked(api.setAllocations).mockResolvedValue(null as never);
 }
 
 async function mountView() {
@@ -65,63 +91,258 @@ async function mountView() {
 beforeEach(() => {
   setActivePinia(createPinia());
   vi.mocked(api.setAllocations).mockClear();
-  mockData();
+  vi.mocked(api.getBudget).mockClear();
+  monthData = {};
+  vi.mocked(api.listGroups).mockResolvedValue({ groups });
+  vi.mocked(api.listCategories).mockResolvedValue({ categories });
 });
 
-describe('BudgetView — vue mensuelle (FR-17) et déplacements (FR-16)', () => {
-  it('affiche alloué/dépensé/restant par enveloppe', async () => {
+describe('BudgetView — grille YNAB glissante (13 mois)', () => {
+  it('affiche 13 colonnes mois avec en-têtes français Budgetisé/Dépenses/Solde', async () => {
+    const wrapper = await mountView();
+    expect(wrapper.findAll('.month-label')).toHaveLength(13);
+    const text = wrapper.text();
+    expect(text).toContain('Budgetisé');
+    expect(text).toContain('Dépenses');
+    expect(text).toContain('Solde');
+    // CR-1 : le mois courant est la première colonne (gauche), les 12 mois suivants à droite
+    const labels = wrapper.findAll('.month-label').map((l) => l.text());
+    expect(labels[0]).toBe(shortMonthLabel(CURRENT));
+    expect(labels[12]).toBe(shortMonthLabel(shiftMonth(CURRENT, 12)));
+  });
+
+  it('affiche les Dépenses en négatif et le Solde chaîné (balance_mins)', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, { cat1: 40000 }, { cat1: 15000 }, { cat1: 25000 });
     const wrapper = await mountView();
     const text = wrapper.text();
-    expect(text).toContain(formatMins(25000)); // restant cat1
-    expect(text).toContain(formatMins(15000)); // dépensé cat1
-    expect(text).toContain(formatMins(10000)); // restant cat2
+    expect(text).toContain(formatMins(-15000)); // Dépenses négatif
+    expect(text).toContain(formatMins(25000)); // Solde chaîné
   });
 
-  it('alerte visuellement quand le Ready to Assign est négatif (FR-18, sans blocage)', async () => {
-    mockData(-30000);
+  it('alerte visuellement quand le RTA d\'un mois est négatif (sans blocage)', async () => {
+    const f = withAllocations(CURRENT, { cat1: 80000 });
+    f.totals = { income_mins: 50000, allocated_mins: 80000, ready_to_assign_mins: -30000 };
+    monthData[CURRENT] = f;
     const wrapper = await mountView();
     expect(wrapper.text()).toContain(formatMins(-30000));
-    expect(wrapper.find('.alert.warn').exists()).toBe(true);
+    expect(wrapper.find('.rta.negative').exists()).toBe(true);
   });
+});
 
-  it('déplacement entre enveloppes : total préservé, puis Enregistrer → PUT complet', async () => {
+describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
+  it('la boîte de dialogue confirme puis persiste immédiatement ; Annuler ne touche à rien', async () => {
+    monthData[PREV] = withAllocations(PREV, { cat1: 40000, cat2: 10000 });
+    monthData[CURRENT] = withAllocations(CURRENT, {}); // lignes présentes dans la grille
     const wrapper = await mountView();
+    const carry = `button[aria-label="Reprendre le budget de ${shortMonthLabel(CURRENT)}"]`;
 
-    // Formulaire de déplacement : cat1 → cat2, 150,00 €
-    await wrapper.find('#tr-source').setValue('cat1');
-    await wrapper.find('#tr-target').setValue('cat2');
-    await wrapper.find('#tr-amount').setValue('150');
-    await wrapper.findAll('button').find((b) => b.text() === 'Transférer')!.trigger('click');
+    await wrapper.find(carry).trigger('click');
     await flushPromises();
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(true);
 
-    // Les inputs d'allocation locaux reflètent le déplacement (400→250, 100→250)
-    const inputs = wrapper.findAll('input.num');
-    expect((inputs[0]!.element as HTMLInputElement).value).toBe(formatMins(25000).replace(' €', ''));
-    expect((inputs[1]!.element as HTMLInputElement).value).toBe(formatMins(25000).replace(' €', ''));
-
-    // Enregistrer → setAllocations avec le total du mois (50000 préservé)
-    await wrapper.findAll('button').find((b) => b.text().includes('Enregistrer'))!.trigger('click');
+    // Annuler : aucun PUT, aucun préremplissage
+    await wrapper.find('.modal-actions button.secondary').trigger('click');
     await flushPromises();
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
+    expect(api.setAllocations).not.toHaveBeenCalled();
+    const untouched = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
+    expect((untouched.element as HTMLInputElement).value).toBe('0,00');
 
+    // Confirmer : buffer prérempli et PUT immédiat (plus de bouton « Enregistrer »)
+    await wrapper.find(carry).trigger('click');
+    await flushPromises();
+    await wrapper.find('.modal-actions button:not(.secondary)').trigger('click');
+    await flushPromises();
+    expect(wrapper.find(`button[aria-label^="Enregistrer"]`).exists()).toBe(false);
     expect(api.setAllocations).toHaveBeenCalledTimes(1);
     const [month, allocations] = vi.mocked(api.setAllocations).mock.calls[0]!;
-    expect(month).toBe(currentMonthKey());
-    expect(allocations.reduce((sum: number, a: { allocated_mins: number }) => sum + a.allocated_mins, 0)).toBe(50000);
+    expect(month).toBe(CURRENT);
+    expect(allocations).toEqual([
+      { category_id: 'cat1', allocated_mins: 40000 },
+      { category_id: 'cat2', allocated_mins: 10000 },
+    ]);
   });
 
-  it('refuse un déplacement sans source/cible valides', async () => {
+  it('blur d\'un input Budgetisé persiste le mois sans bouton « Enregistrer » (CR-2 FR-8)', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();
-    // l'UI exclut la source des cibles : impossible de choisir cat1→cat1
-    await wrapper.find('#tr-source').setValue('cat1');
+    expect(wrapper.find(`button[aria-label^="Enregistrer"]`).exists()).toBe(false);
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    const input = wrapper.find(sel);
+    (input.element as HTMLInputElement).value = '100';
+    await input.trigger('input');
+    await wrapper.find(sel).trigger('blur');
     await flushPromises();
-    const targetOptions = wrapper.find('#tr-target').findAll('option').map((o) => o.attributes('value'));
-    expect(targetOptions).not.toContain('cat1');
+    expect(api.setAllocations).toHaveBeenCalledTimes(1);
+    const [month, allocations] = vi.mocked(api.setAllocations).mock.calls[0]!;
+    expect(month).toBe(CURRENT);
+    expect(allocations).toEqual([
+      { category_id: 'cat1', allocated_mins: 10000 },
+      { category_id: 'cat2', allocated_mins: 0 },
+    ]);
+  });
 
-    // cible manquante → erreur
-    await wrapper.find('#tr-amount').setValue('10');
-    await wrapper.findAll('button').find((b) => b.text() === 'Transférer')!.trigger('click');
+  it('mois précédent vide : message d\'info, aucune boîte de dialogue', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {}); // lignes présentes, tout à 0
+    const wrapper = await mountView();
+    await wrapper.find(`button[aria-label="Reprendre le budget de ${shortMonthLabel(CURRENT)}"]`).trigger('click');
     await flushPromises();
-    expect(wrapper.find('.alert.error').text()).toContain('source et une enveloppe cible');
-    expect(api.setAllocations).not.toHaveBeenCalled();
+    expect(wrapper.find('.alert.info').text()).toContain('Aucune allocation le mois précédent');
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
+    const input = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
+    expect((input.element as HTMLInputElement).value).toBe('0,00');
+  });
+});
+
+describe('BudgetView — navigation glissante et mois ciblé (FR-6)', () => {
+  it('« › » décale la fenêtre d\'un mois', async () => {
+    const wrapper = await mountView();
+    expect(vi.mocked(api.getBudget).mock.calls.map((c) => c[0])).toContain(CURRENT);
+    await wrapper.find('button[aria-label="Mois suivant"]').trigger('click');
+    await flushPromises();
+    const called = vi.mocked(api.getBudget).mock.calls.map((c) => c[0]);
+    expect(called).toContain(shiftMonth(CURRENT, 1));
+    expect(called).toContain(shiftMonth(CURRENT, 13));
+  });
+
+  it('cliquer un en-tête de mois le cible (mise en évidence YNAB)', async () => {
+    const wrapper = await mountView();
+    const other = shiftMonth(CURRENT, 1);
+    await wrapper.findAll('.month-label').at(1)!.trigger('click');
+    await flushPromises();
+    const focused = wrapper.findAll('th.focused-month');
+    expect(focused).toHaveLength(1);
+    expect(focused[0]!.text()).toContain(shortMonthLabel(other));
+  });
+});
+
+describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', () => {
+  it('conserve le texte brut pendant la frappe puis formate au blur', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+
+    for (const raw of ['1', '10', '100', '1000']) {
+      const input = wrapper.find(sel);
+      (input.element as HTMLInputElement).value = raw;
+      await input.trigger('input');
+      expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(raw);
+    }
+
+    await wrapper.find(sel).trigger('blur');
+    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(formatMins(100000).replace(' €', ''));
+    // le total du groupe suit la valeur formatée
+    expect(wrapper.text()).toContain(formatMins(100000));
+  });
+
+  it('une frappe invalide retombe sur 0,00 au blur (grammaire FR-1)', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    const input = wrapper.find(sel);
+    (input.element as HTMLInputElement).value = '12,345';
+    await input.trigger('input');
+    await wrapper.find(sel).trigger('blur');
+    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(formatMins(0).replace(' €', ''));
+  });
+});
+
+describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajout, TOTAL', () => {
+  it('la recherche filtre les lignes d\'enveloppes par label', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, { cat1: 1000 });
+    const wrapper = await mountView();
+    expect(wrapper.text()).toContain('Courses');
+    await wrapper.find('input[aria-label="Rechercher une enveloppe"]').setValue('lois');
+    expect(wrapper.text()).toContain('Loisirs');
+    expect(wrapper.text()).not.toContain('Courses');
+    // le groupe reste visible car au moins une enveloppe correspond (A1)
+    expect(wrapper.text()).toContain('Vie courante');
+  });
+
+  it('le chevron d\'un groupe replie puis déplie ses enveloppes', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    const input = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    expect(wrapper.find(input).exists()).toBe(true);
+    await wrapper.find('button[aria-label="Replier le groupe Vie courante"]').trigger('click');
+    expect(wrapper.find(input).exists()).toBe(false);
+    expect(wrapper.find('button[aria-label="Déplier le groupe Vie courante"]').exists()).toBe(true);
+    await wrapper.find('button[aria-label="Déplier le groupe Vie courante"]').trigger('click');
+    expect(wrapper.find(input).exists()).toBe(true);
+  });
+
+  it('cliquer un label d\'enveloppe ouvre l\'édition inline ; Entrée renomme', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    // premier label-link = groupe, second = première enveloppe
+    await wrapper.findAll('.label-link').at(1)!.trigger('click');
+    const input = wrapper.find('input[aria-label="Nouveau nom pour Courses"]');
+    expect(input.exists()).toBe(true);
+    await input.setValue('Courses 2');
+    await input.trigger('keyup.enter');
+    await flushPromises();
+    expect(api.renameCategory).toHaveBeenCalledWith('cat1', 'Courses 2');
+  });
+
+  it('cliquer un label de groupe ouvre l\'édition inline ; Entrée renomme', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    await wrapper.findAll('.label-link').at(0)!.trigger('click');
+    const input = wrapper.find('input[aria-label="Nouveau nom du groupe"]');
+    expect(input.exists()).toBe(true);
+    await input.setValue('Vie commune');
+    await input.trigger('keyup.enter');
+    await flushPromises();
+    expect(api.renameGroup).toHaveBeenCalledWith('grp1', 'Vie commune');
+  });
+
+  it('la modale « Ajouter une enveloppe » crée une enveloppe dans un groupe existant', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    await wrapper.findAll('button').find((b) => b.text() === '+ Ajouter une enveloppe')!.trigger('click');
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(true);
+    await wrapper.find('#add-cat-name').setValue('Courses');
+    await wrapper.find('form.modal button[type="submit"]').trigger('submit');
+    await flushPromises();
+    expect(api.createCategory).toHaveBeenCalledWith({ group_id: 'grp1', name: 'Courses' });
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
+    expect(wrapper.find('.alert.info').text()).toContain('Enveloppe « Courses » ajoutée');
+  });
+
+  it('la modale crée aussi un nouveau groupe quand « Nouveau groupe… » est choisi', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    await wrapper.findAll('button').find((b) => b.text() === '+ Ajouter une enveloppe')!.trigger('click');
+    await wrapper.find('#add-group').setValue('__new__');
+    expect(wrapper.find('#add-group-name').exists()).toBe(true);
+    await wrapper.find('#add-group-name').setValue('Transport');
+    await wrapper.find('#add-cat-name').setValue('Essence');
+    vi.mocked(api.listGroups).mockResolvedValue({
+      groups: [...groups, { id: 'grp2', name: 'Transport', position: 1, deleted_at: null }],
+    });
+    await wrapper.find('form.modal button[type="submit"]').trigger('submit');
+    await flushPromises();
+    expect(api.createGroup).toHaveBeenCalledWith('Transport');
+    expect(api.createCategory).toHaveBeenCalledWith({ group_id: 'grp2', name: 'Essence' });
+  });
+
+  it('affiche une ligne TOTAL en pied de grille avec les sommes par colonne', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, { cat1: 40000 }, { cat1: 15000 });
+    const wrapper = await mountView();
+    const foot = wrapper.find('tfoot .totals-row');
+    expect(foot.exists()).toBe(true);
+    expect(foot.text()).toContain(formatMins(40000));
+    expect(foot.text()).toContain(formatMins(-15000));
+  });
+});
+
+describe('BudgetView — CR-1 : formulaire de déplacement supprimé', () => {
+  it('ne rend aucun contrôle du formulaire de déplacement entre enveloppes', async () => {
+    const wrapper = await mountView();
+    expect(wrapper.find('#tr-source').exists()).toBe(false);
+    expect(wrapper.find('#tr-target').exists()).toBe(false);
+    expect(wrapper.find('#tr-amount').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Transférer');
+    expect(wrapper.text()).not.toContain("Déplacer de l'argent");
   });
 });

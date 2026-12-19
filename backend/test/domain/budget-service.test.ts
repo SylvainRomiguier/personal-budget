@@ -5,6 +5,7 @@ import {
   readyToAssignMins,
   accountBalanceMins,
   buildMonthBudgetView,
+  carryoverBalanceMins,
 } from '../../src/domain/services/budget-service.js';
 import { MonthPeriod } from '../../src/domain/value-objects/month-period.js';
 import type { Account, Allocation, Category, CategoryGroup, Transaction } from '../../src/domain/entities.js';
@@ -21,6 +22,7 @@ function tx(over: Partial<Transaction>): Transaction {
     amountMins: 0,
     type: 'expense',
     note: null,
+    payee: null,
     deletedAt: null,
     createdAt: '2026-03-10T00:00:00.000Z',
     updatedAt: '2026-03-10T00:00:00.000Z',
@@ -110,5 +112,45 @@ describe('BudgetService — revenus, dépenses, RTA (FR-17/18)', () => {
     const cats = view.groups[0]!.categories;
     expect(cats.map((c) => c.categoryId).sort()).toEqual(['catActive', 'catGone']);
     expect(cats.find((c) => c.categoryId === 'catGone')?.deleted).toBe(true);
+  });
+});
+
+describe('BudgetService — Solde carry-over chaîné (FR-3, OQ-1)', () => {
+  const allocations: Allocation[] = [
+    { id: 'a1', categoryId: 'cat1', month: '2026-01', allocatedMins: 20000 },
+    { id: 'a2', categoryId: 'cat1', month: '2026-02', allocatedMins: 20000 },
+    { id: 'a3', categoryId: 'cat1', month: '2026-03', allocatedMins: 10000 },
+    { id: 'a4', categoryId: 'cat2', month: '2026-04', allocatedMins: 5000 }, // après cible : ignorée
+  ];
+  const transactions = [
+    tx({ type: 'expense', amountMins: -10000, categoryId: 'cat1', date: '2026-01-15' }),
+    tx({ type: 'expense', amountMins: -5000, categoryId: 'cat1', date: '2026-03-10' }),
+    tx({ type: 'expense', amountMins: -777, categoryId: 'cat2', date: '2026-02-10' }),
+  ];
+
+  it('chaîne balance(m) = balance(m−1) + allocated(m) − spent(m) depuis le premier mois d\'activité', () => {
+    const map = carryoverBalanceMins(transactions, allocations, '2026-03');
+    // cat1 : jan 20000−10000=10000 ; feb +20000 → 30000 ; mar 10000−5000 → 35000
+    expect(map.get('cat1')).toBe(35000);
+    // cat2 : première activité feb (dépense seule) → 0−777, puis inchangé en mar
+    expect(map.get('cat2')).toBe(-777);
+  });
+
+  it('ignore les dépenses soft-supprimées et les mois après la cible', () => {
+    const txs = [
+      tx({ type: 'expense', amountMins: -99999, categoryId: 'cat1', date: '2026-02-10', deletedAt: 'x' }),
+      tx({ type: 'expense', amountMins: -1000, categoryId: 'cat1', date: '2026-05-10' }), // après cible
+    ];
+    const map = carryoverBalanceMins(txs, [], '2026-03');
+    expect(map.get('cat1')).toBeUndefined(); // aucune activité ≤ cible
+  });
+
+  it('buildMonthBudgetView expose balanceMins chaîné par enveloppe', () => {
+    const categories: Category[] = [
+      { id: 'cat1', groupId: 'grp1', name: 'Courses', position: 0, deletedAt: null },
+    ];
+    const groups: CategoryGroup[] = [{ id: 'grp1', name: 'G', position: 0, deletedAt: null }];
+    const view = buildMonthBudgetView({ period: MonthPeriod.parse('2026-03'), transactions, allocations, categories, groups });
+    expect(view.groups[0]!.categories[0]).toMatchObject({ balanceMins: 35000 });
   });
 });

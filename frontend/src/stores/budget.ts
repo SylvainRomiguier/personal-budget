@@ -84,10 +84,18 @@ export const useBudgetStore = defineStore('budget', () => {
     amount_mins: number;
     type: 'expense' | 'income' | 'transfer';
     note?: string | null;
+    payee?: string | null;
   }): Promise<void> {
     clearMessages();
     await api.createTransaction(input);
     info.value = 'Transaction enregistrée';
+    await Promise.all([loadTransactions({}), loadMonthData()]);
+  }
+
+  async function updateTransaction(id: string, patch: Record<string, unknown>): Promise<void> {
+    clearMessages();
+    await api.patchTransaction(id, patch);
+    info.value = 'Transaction mise à jour';
     await Promise.all([loadTransactions({}), loadMonthData()]);
   }
 
@@ -101,6 +109,7 @@ export const useBudgetStore = defineStore('budget', () => {
   async function createAccount(name: string, openingBalanceMins?: number): Promise<void> {
     clearMessages();
     await api.createAccount({ name, opening_balance_mins: openingBalanceMins });
+    info.value = `Compte « ${name} » ajouté`; // CR-4 FR-15 : retour positif après création
     await loadAccounts();
   }
 
@@ -119,6 +128,7 @@ export const useBudgetStore = defineStore('budget', () => {
   async function createGroup(name: string): Promise<void> {
     clearMessages();
     await api.createGroup(name);
+    info.value = `Groupe « ${name} » ajouté`; // CR-4 FR-15
     await loadStructure();
   }
 
@@ -137,6 +147,8 @@ export const useBudgetStore = defineStore('budget', () => {
   async function createCategory(groupId: string, name: string): Promise<void> {
     clearMessages();
     await api.createCategory({ group_id: groupId, name });
+    const g = groups.value.find((x) => x.id === groupId); // CR-4 FR-15
+    info.value = `Enveloppe « ${name} » ajoutée${g ? ` à ${g.name}` : ''}`;
     await loadStructure();
   }
 
@@ -163,7 +175,7 @@ export const useBudgetStore = defineStore('budget', () => {
     accounts, groups, categories, transactions, month, budget, readyToAssign, error, info,
     openAccounts, activeCategories,
     init, setMonth, loadMonthData, loadTransactions,
-    addTransaction, removeTransaction,
+    addTransaction, updateTransaction, removeTransaction,
     createAccount, updateAccount, closeAccount,
     createGroup, renameGroup, deleteGroup,
     createCategory, renameCategory, deleteCategory,

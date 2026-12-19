@@ -142,6 +142,23 @@ describe('Transactions — UC-04/05/06/11/12', () => {
     expect(floatAmount.statusCode).toBe(400);
   });
 
+  it('payee (bénéficiaire) : POST/PATCH/GET et filtre q — CR-2 FR-10', async () => {
+    const { accountId, categoryId } = await seedStructure();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/transactions',
+      payload: { account_id: accountId, category_id: categoryId, date: '2026-03-10', amount_mins: 1234, type: 'expense', payee: 'Carrefour' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect((await json(created)).transaction.payee).toBe('Carrefour');
+
+    const listed = await app.inject({ method: 'GET', url: '/api/transactions?q=carrefour' });
+    expect((await json(listed)).transactions).toHaveLength(1);
+
+    const patched = await app.inject({ method: 'PATCH', url: `/api/transactions/${(await json(created)).transaction.id}`, payload: { payee: 'Boucherie' } });
+    expect((await json(patched)).transaction.payee).toBe('Boucherie');
+  });
+
   it('filtres de liste : compte, catégorie, période, type, q — UC-11', async () => {
     const { accountId, categoryId } = await seedStructure();
     for (const [date, amount, type, note] of [
@@ -204,6 +221,20 @@ describe('Budget mensuel — UC-07/08/09', () => {
     await app.inject({ method: 'PUT', url: '/api/budget/2026-03/allocations', payload: { allocations: [{ category_id: categoryId, allocated_mins: 80000 }] } });
     const rta = await json(await app.inject({ method: 'GET', url: '/api/ready-to-assign/2026-03' }));
     expect(rta.ready_to_assign_mins).toBe(-80000);
+  });
+
+  it('GET budget expose balance_mins carry-over chaîné (FR-3)', async () => {
+    const { accountId, categoryId } = await seedStructure();
+    await app.inject({ method: 'PUT', url: '/api/budget/2026-01/allocations', payload: { allocations: [{ category_id: categoryId, allocated_mins: 20000 }] } });
+    await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, category_id: categoryId, date: '2026-01-15', amount_mins: 5000, type: 'expense' } });
+    await app.inject({ method: 'PUT', url: '/api/budget/2026-02/allocations', payload: { allocations: [{ category_id: categoryId, allocated_mins: 10000 }] } });
+
+    const m1 = await json(await app.inject({ method: 'GET', url: '/api/budget/2026-01' }));
+    expect(m1.groups[0].categories[0].balance_mins).toBe(15000);
+    const m2 = await json(await app.inject({ method: 'GET', url: '/api/budget/2026-02' }));
+    expect(m2.groups[0].categories[0].balance_mins).toBe(25000);
+    const m3 = await json(await app.inject({ method: 'GET', url: '/api/budget/2026-03' }));
+    expect(m3.groups[0].categories[0].balance_mins).toBe(25000);
   });
 
   it('PUT allocations remplace le mois ; 404 enveloppe inconnue ; 400 mois invalide', async () => {

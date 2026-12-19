@@ -85,6 +85,7 @@ export const api = {
     amount_mins: number;
     type: 'expense' | 'income' | 'transfer';
     note?: string | null;
+    payee?: string | null;
   }) => request<{ transaction: Transaction }>('/api/transactions', { method: 'POST', body: JSON.stringify(input) }),
   patchTransaction: (id: string, patch: Record<string, unknown>) =>
     request<{ transaction: Transaction }>(`/api/transactions/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),

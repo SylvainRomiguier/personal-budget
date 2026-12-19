@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
+import IconAction from '../components/IconAction.vue';
 import { formatMins } from '../utils/money.js';
 import { shiftMonth, monthLabel } from '../utils/dates.js';
 import { accountBalanceMins } from '../utils/balance.js';
@@ -13,6 +14,10 @@ const balances = computed(() =>
 );
 const rta = computed(() => store.readyToAssign?.ready_to_assign_mins ?? 0);
 const rtaNegative = computed(() => rta.value < 0);
+// CR-3 FR-14 : cartes KPI du Tableau de bord (comme OVERVIEW DASHBOARD de l'affiche de référence).
+const incomeMins = computed(() => store.readyToAssign?.income_mins ?? 0);
+const allocatedMins = computed(() => store.readyToAssign?.allocated_mins ?? 0);
+const totalBalanceMins = computed(() => balances.value.reduce((sum, b) => sum + b.balance, 0));
 
 function previousMonth(): void {
   store.setMonth(shiftMonth(store.month, -1));
@@ -35,26 +40,51 @@ function nextMonth(): void {
     <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
     <div v-if="store.info" class="alert info" role="status">{{ store.info }}</div>
 
-    <div class="card">
-      <h2>Ready to Assign</h2>
-      <p style="font-size: 1.6rem; margin: 4px 0" :class="{ negative: rtaNegative, positive: !rtaNegative }">
-        {{ formatMins(rta) }}
-      </p>
-      <p v-if="store.readyToAssign" class="muted">
-        Revenus du mois : {{ formatMins(store.readyToAssign.income_mins) }} ·
-        Alloué : {{ formatMins(store.readyToAssign.allocated_mins) }}
-      </p>
-      <p v-if="rtaNegative" class="alert warn" role="alert">
-        ⚠️ Vous avez alloué plus que vos revenus ce mois-ci — le Ready to Assign est négatif. Rien n'est bloqué, mais ça mérite votre attention.
-      </p>
+    <div class="kpi-row">
+      <div class="kpi kpi--green">
+        <span class="icon-badge ib-green"><IconAction name="wallet" :size="20" /></span>
+        <div>
+          <p class="label">Ready to Assign</p>
+          <p class="value" :class="{ negative: rtaNegative, positive: !rtaNegative }">{{ formatMins(rta) }}</p>
+        </div>
+      </div>
+      <div class="kpi kpi--blue">
+        <span class="icon-badge ib-blue"><IconAction name="chart" :size="20" /></span>
+        <div>
+          <p class="label">Revenus du mois</p>
+          <p class="value">{{ formatMins(incomeMins) }}</p>
+        </div>
+      </div>
+      <div class="kpi kpi--orange">
+        <span class="icon-badge ib-orange"><IconAction name="target" :size="20" /></span>
+        <div>
+          <p class="label">Alloué</p>
+          <p class="value">{{ formatMins(allocatedMins) }}</p>
+        </div>
+      </div>
+      <div class="kpi kpi--purple">
+        <span class="icon-badge ib-purple"><IconAction name="grid" :size="20" /></span>
+        <div>
+          <p class="label">Solde total</p>
+          <p class="value">{{ formatMins(totalBalanceMins) }}</p>
+        </div>
+      </div>
     </div>
 
-    <div class="card">
-      <h2>Soldes des comptes</h2>
+    <p v-if="rtaNegative" class="alert warn" role="alert">
+      ⚠️ Vous avez alloué plus que vos revenus ce mois-ci — le Ready to Assign est négatif. Rien n'est bloqué, mais ça mérite votre attention.
+    </p>
+
+    <div class="card card--teal">
+      <div class="section-head">
+        <span class="icon-badge ib-teal"><IconAction name="grid" :size="16" /></span>
+        <h2>Soldes des comptes</h2>
+        <p class="sub">Solde initial et solde courant par compte</p>
+      </div>
       <p v-if="balances.length === 0" class="muted">
         Aucun compte pour l'instant — créez-en un dans « Comptes &amp; enveloppes ».
       </p>
-      <table v-else>
+      <table v-else class="banded banded-teal">
         <thead>
           <tr><th>Compte</th><th class="num">Solde initial</th><th class="num">Solde</th></tr>
         </thead>

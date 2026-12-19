@@ -36,6 +36,18 @@ export function monthLabel(monthKey: string): string {
   return label;
 }
 
+/** Libellé français court d'un mois : "déc. 2026". */
+export function shortMonthLabel(monthKey: string): string {
+  const m = MONTH_RE.exec(monthKey);
+  if (!m) return monthKey;
+  const year = Number.parseInt(m[1]!, 10);
+  const month = Number.parseInt(m[2]!, 10);
+  const label = new Intl.DateTimeFormat('fr-FR', { month: 'short' }).format(
+    new Date(Date.UTC(year, month - 1, 1)),
+  );
+  return `${label} ${year}`;
+}
+
 /** Dernier jour du mois civil (YYYY-MM-DD). */
 export function lastDayOfMonth(monthKey: string): string {
   const m = MONTH_RE.exec(monthKey);

@@ -44,6 +44,7 @@ export const createTransactionSchema = z.object({
   amount_mins: z.number().int().positive('amount_mins doit être un entier positif'),
   type: transactionTypeSchema,
   note: z.string().nullish(),
+  payee: z.string().nullish(),
 });
 
 export const patchTransactionSchema = createTransactionSchema.partial();

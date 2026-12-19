@@ -70,6 +70,7 @@ function transactionJson(t: Transaction) {
     amount_mins: t.amountMins,
     type: t.type,
     note: t.note,
+    payee: t.payee,
     created_at: t.createdAt,
     updated_at: t.updatedAt,
   };
@@ -227,6 +228,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
       amountMins: body.amount_mins,
       type: body.type,
       note: body.note ?? null,
+      payee: body.payee ?? null,
     });
     return reply.code(201).send({ transaction: transactionJson(t) });
   });
@@ -242,6 +244,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     if (body.amount_mins !== undefined) patch.amountMins = body.amount_mins;
     if (body.type !== undefined) patch.type = body.type;
     if (body.note !== undefined) patch.note = body.note;
+    if (body.payee !== undefined) patch.payee = body.payee;
     return { transaction: transactionJson(useCases.transactions.updateTransaction(id, patch)) };
   });
 
@@ -272,6 +275,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
           allocated_mins: c.allocatedMins,
           spent_mins: c.spentMins,
           remaining_mins: c.remainingMins,
+          balance_mins: c.balanceMins,
           deleted: c.deleted,
         })),
       })),
@@ -302,6 +306,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
           allocated_mins: c.allocatedMins,
           spent_mins: c.spentMins,
           remaining_mins: c.remainingMins,
+          balance_mins: c.balanceMins,
           deleted: c.deleted,
         })),
       })),

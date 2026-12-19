@@ -15,6 +15,7 @@ const transferAccountId = ref('');
 const date = ref(currentDateKey());
 const amountText = ref('');
 const note = ref('');
+const payee = ref('');
 const formError = ref<string | null>(null);
 const saved = ref(false);
 
@@ -47,10 +48,12 @@ async function submit(): Promise<void> {
       amount_mins: mins, // grandeur positive ; le backend applique la convention de signe
       type: type.value,
       note: note.value || null,
+      payee: payee.value || null,
     });
     saved.value = true;
     amountText.value = '';
     note.value = '';
+    payee.value = '';
   } catch (e) {
     formError.value = e instanceof Error ? e.message : String(e);
   }
@@ -63,7 +66,7 @@ async function submit(): Promise<void> {
     <div v-if="formError" class="alert error" role="alert">{{ formError }}</div>
     <div v-if="saved" class="alert info" role="status">Transaction enregistrée ✓</div>
 
-    <form class="card" @submit.prevent="submit">
+    <form class="card card--green" @submit.prevent="submit">
       <fieldset style="border:0; padding:0; margin:0">
         <legend class="muted" style="font-size:0.85rem">Type</legend>
         <label style="display:inline-flex; align-items:center; gap:6px; margin-right:16px">
@@ -113,6 +116,8 @@ async function submit(): Promise<void> {
           </select>
         </div>
         <div style="flex:1">
+          <label for="tx-payee">Bénéficiaire</label>
+          <input id="tx-payee" type="text" v-model="payee" placeholder="Facultatif" />
           <label for="tx-note">Note</label>
           <input id="tx-note" type="text" v-model="note" placeholder="Facultatif" />
         </div>

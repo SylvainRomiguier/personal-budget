@@ -94,13 +94,26 @@ The database is empty — create your first account, then your envelopes.
 
 ### 3. Budget mensuel (`/budget`)
 
-For the selected month, assign your income to envelopes:
+A YNAB-style sliding grid of **13 consecutive months**, shown full-width and
+full-height (the grid scrolls internally, both axes). The window opens on the
+**current month as the leftmost column**, with the 12 following months to its
+right; ‹ slides back into history (the current month becomes the 2nd column,
+then the 3rd, …), › slides forward into the future. Each month column has
+three sub-columns per envelope:
 
-- **Ready to Assign** shows the unassigned income of the month. It may go
-  negative — the app alerts you but **never blocks you** (that is the golden
-  rule).
-- Per envelope: allocated / spent / remaining. Use the "move" action to shift
-  money between envelopes; the month's total allocated amount is preserved.
+- **Budgetisé** — the monthly budget value, typed directly in the grid; the
+  month is saved automatically when an input loses focus (no save button).
+- **Dépenses** — the sum of the month's expense transactions (negative).
+- **Solde** — the remaining not-used budget, carried over month to month
+  (YNAB chain: `balance(m) = balance(m−1) + budgetisé(m) − dépenses(m)`).
+
+Each month header shows its totals, its Ready-to-Assign (RTA may go negative —
+the app alerts you but **never blocks you**, the golden rule), and a carry-over
+icon button that reuses last month's budget values as this month's behind a
+small confirm/cancel dialog (confirming saves immediately). To move money
+between envelopes, edit the values by hand (subtract from one envelope, add to
+another); each affected month saves itself on blur. The Solde column keeps
+amount + currency symbol on one line.
 
 ### 4. Saisie (`/saisie`)
 
@@ -112,6 +125,8 @@ Record a transaction:
 - **Income (revenu)**: increases the month's Ready to Assign (no envelope).
 - **Transfer (transfert)**: moves money between two accounts (single entry, no
   envelope involved).
+- **Bénéficiaire** (optional): the payee of the transaction; searchable from
+  the Transactions view.
 
 ### 5. Tableau de bord (`/`)
 
@@ -122,8 +137,9 @@ balance of every account (negative balances shown in red), month selector
 ### 6. Transactions (`/transactions`)
 
 Filter by account, envelope, period (`from`/`to`, inclusive), type, or free-text
-search on the note. Delete a transaction (soft delete) — the month's budget is
-recalculated accordingly.
+search on the note **or** the Bénéficiaire (payee). Each row offers icon
+actions: edit (opens a pre-filled dialog, PATCH on save) and delete (soft
+delete — the month's budget is recalculated accordingly).
 
 ### 7. Rapport (`/rapport`)
 

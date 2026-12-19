@@ -34,6 +34,7 @@ export interface Transaction {
   amount_mins: number;
   type: TransactionType;
   note: string | null;
+  payee: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -53,6 +54,8 @@ export interface BudgetCategoryView {
   allocated_mins: number;
   spent_mins: number;
   remaining_mins: number;
+  /** Solde carry-over chaîné (FR-3). */
+  balance_mins: number;
   deleted: boolean;
 }
 

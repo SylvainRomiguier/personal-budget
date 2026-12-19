@@ -54,4 +54,9 @@ CREATE TABLE budget_allocations (
 );
 `;
 
-export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL];
+/** v2 : transactions.payee (« Bénéficiaire », CR-2 FR-10). */
+export const MIGRATIONS_002_PAYEE = `
+ALTER TABLE transactions ADD COLUMN payee TEXT;
+`;
+
+export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE];

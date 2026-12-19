@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
+import IconAction from '../components/IconAction.vue';
 import { formatMins, parseAmountInput } from '../utils/money.js';
 
 const store = useBudgetStore();
@@ -53,6 +54,10 @@ const renamingCategory = ref<string | null>(null);
 const renameCategoryText = ref('');
 const renamingGroup = ref<string | null>(null);
 const renameGroupText = ref('');
+
+function envelopesOf(groupId: string) {
+  return store.categories.filter((c) => c.group_id === groupId);
+}
 
 async function addGroup(): Promise<void> {
   if (!newGroupName.value.trim()) return;
@@ -124,9 +129,14 @@ async function confirmRenameGroup(id: string): Promise<void> {
   <section>
     <h1>Comptes &amp; enveloppes</h1>
     <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
+    <div v-if="store.info" class="alert info" role="status">{{ store.info }}</div>
 
-    <div class="card">
-      <h2>Comptes</h2>
+    <div class="card card--teal">
+      <div class="section-head">
+        <span class="icon-badge ib-teal"><IconAction name="wallet" :size="16" /></span>
+        <h2>Comptes</h2>
+        <p class="sub">Comptes bancaires et soldes</p>
+      </div>
       <form class="form-row" @submit.prevent="addAccount">
         <div>
           <label for="acc-name">Nom du compte</label>
@@ -134,23 +144,27 @@ async function confirmRenameGroup(id: string): Promise<void> {
         </div>
         <div>
           <label for="acc-balance">Solde initial (€)</label>
-          <input id="acc-balance" class="num" type="text" inputmode="decimal" v-model="newAccountBalance" />
+          <input id="acc-balance" class="num" type="text" inputmode="decimal" v-model="newAccountBalance" placeholder="0" />
         </div>
         <div>
-          <button type="submit">Ajouter</button>
+          <button type="submit" class="icon-btn" aria-label="Ajouter un compte" title="Ajouter un compte">
+            <IconAction name="plus" :size="18" />
+          </button>
         </div>
       </form>
       <p v-if="store.accounts.length === 0" class="muted">Aucun compte.</p>
-      <table v-else>
+      <table v-else class="banded banded-teal">
         <thead>
-          <tr><th>Nom</th><th class="num">Solde initial</th><th>État</th><th>Actions</th></tr>
+          <tr><th>Nom</th><th class="num">Solde initial</th><th>État</th><th class="actions-col">Actions</th></tr>
         </thead>
         <tbody>
           <tr v-for="a in store.accounts" :key="a.id">
             <td>
               <template v-if="renamingAccount === a.id">
                 <input type="text" v-model="renameAccountText" @keyup.enter="confirmRenameAccount(a.id)" aria-label="Nouveau nom" />
-                <button type="button" @click="confirmRenameAccount(a.id)">OK</button>
+                <button type="button" class="icon-btn" aria-label="Valider le nouveau nom" title="Valider le nouveau nom" @click="confirmRenameAccount(a.id)">
+                  <IconAction name="check" />
+                </button>
               </template>
               <template v-else>{{ a.name }}</template>
             </td>
@@ -159,62 +173,95 @@ async function confirmRenameGroup(id: string): Promise<void> {
               <span v-if="a.closed_at" class="badge">clôturé</span>
               <span v-else class="badge">actif</span>
             </td>
-            <td>
-              <button v-if="!a.closed_at" type="button" class="secondary" @click="startRenameAccount(a.id, a.name)">Renommer</button>
-              <button v-if="!a.closed_at" type="button" class="danger" @click="closeAccount(a.id)">Clôturer</button>
+            <td class="actions-col">
+              <button v-if="!a.closed_at" type="button" class="icon-btn" :aria-label="`Renommer le compte ${a.name}`" title="Renommer le compte" @click="startRenameAccount(a.id, a.name)">
+                <IconAction name="edit" />
+              </button>
+              <button v-if="!a.closed_at" type="button" class="icon-btn danger" :aria-label="`Clôturer le compte ${a.name}`" title="Clôturer le compte" @click="closeAccount(a.id)">
+                <IconAction name="archive" />
+              </button>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <div class="card">
-      <h2>Groupes d'enveloppes</h2>
+    <div class="card card--teal">
+      <div class="section-head">
+        <span class="icon-badge ib-teal"><IconAction name="grid" :size="16" /></span>
+        <h2>Groupes d'enveloppes</h2>
+        <p class="sub">Groupes et enveloppes du budget</p>
+      </div>
       <form class="form-row" @submit.prevent="addGroup">
         <div>
           <label for="grp-name">Nom du groupe</label>
           <input id="grp-name" type="text" v-model="newGroupName" placeholder="Ex. Vie courante" required />
         </div>
         <div>
-          <button type="submit">Ajouter</button>
+          <button type="submit" class="icon-btn" aria-label="Ajouter un groupe" title="Ajouter un groupe">
+            <IconAction name="plus" :size="18" />
+          </button>
         </div>
       </form>
       <p v-if="store.groups.length === 0" class="muted">Aucun groupe.</p>
-      <div v-for="g in store.groups" :key="g.id" style="margin-top: 12px">
-        <h3 style="margin: 8px 0">
-          <template v-if="renamingGroup === g.id">
-            <input type="text" v-model="renameGroupText" @keyup.enter="confirmRenameGroup(g.id)" :aria-label="`Nouveau nom du groupe`" />
-            <button type="button" @click="confirmRenameGroup(g.id)">OK</button>
-          </template>
+      <div v-for="g in store.groups" :key="g.id" class="group-block">
+        <div class="section-head">
+          <span class="icon-badge ib-teal"><IconAction name="grid" :size="14" /></span>
+          <h2 v-if="renamingGroup !== g.id" class="keep-case">{{ g.name }}</h2>
           <template v-else>
-            {{ g.name }}
-            <button type="button" class="secondary" @click="startRenameGroup(g.id, g.name)">Renommer</button>
+            <input type="text" v-model="renameGroupText" @keyup.enter="confirmRenameGroup(g.id)" :aria-label="`Nouveau nom du groupe`" />
+            <button type="button" class="icon-btn" aria-label="Valider le nouveau nom" title="Valider le nouveau nom" @click="confirmRenameGroup(g.id)">
+              <IconAction name="check" />
+            </button>
           </template>
-          <button type="button" class="danger" @click="removeGroup(g.id)">Supprimer le groupe</button>
-        </h3>
+          <span class="badge">{{ envelopesOf(g.id).length }} enveloppe{{ envelopesOf(g.id).length > 1 ? 's' : '' }}</span>
+          <span class="head-actions">
+            <button v-if="renamingGroup !== g.id" type="button" class="icon-btn" :aria-label="`Renommer le groupe ${g.name}`" title="Renommer le groupe" @click="startRenameGroup(g.id, g.name)">
+              <IconAction name="edit" />
+            </button>
+            <button type="button" class="icon-btn danger" :aria-label="`Supprimer le groupe ${g.name}`" title="Supprimer le groupe" @click="removeGroup(g.id)">
+              <IconAction name="trash" />
+            </button>
+          </span>
+        </div>
         <form class="form-row" @submit.prevent="addCategory(g.id)">
           <div>
             <label :for="`cat-${g.id}`">Nouvelle enveloppe</label>
             <input :id="`cat-${g.id}`" type="text" :value="newCategoryNames[g.id] ?? ''" @input="newCategoryNames[g.id] = ($event.target as HTMLInputElement).value" placeholder="Ex. Courses" />
           </div>
           <div>
-            <button type="submit">Ajouter</button>
+            <button type="submit" class="icon-btn" :aria-label="`Ajouter une enveloppe à ${g.name}`" :title="`Ajouter une enveloppe à ${g.name}`">
+              <IconAction name="plus" :size="18" />
+            </button>
           </div>
         </form>
-        <p v-if="store.categories.filter((c) => c.group_id === g.id).length === 0" class="muted">Aucune enveloppe.</p>
-        <ul v-else>
-          <li v-for="c in store.categories.filter((c) => c.group_id === g.id)" :key="c.id" style="margin: 4px 0">
-            <template v-if="renamingCategory === c.id">
-              <input type="text" v-model="renameCategoryText" @keyup.enter="confirmRenameCategory(c.id)" :aria-label="`Nouveau nom pour ${c.name}`" />
-              <button type="button" @click="confirmRenameCategory(c.id)">OK</button>
-            </template>
-            <template v-else>
-              {{ c.name }}
-              <button type="button" class="secondary" @click="startRenameCategory(c.id, c.name)">Renommer</button>
-              <button type="button" class="danger" @click="removeCategory(c.id)">Supprimer</button>
-            </template>
-          </li>
-        </ul>
+        <p v-if="envelopesOf(g.id).length === 0" class="muted">Aucune enveloppe.</p>
+        <table v-else class="banded banded-teal">
+          <thead>
+            <tr><th>Enveloppe</th><th class="actions-col">Actions</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="c in envelopesOf(g.id)" :key="c.id">
+              <td>
+                <template v-if="renamingCategory === c.id">
+                  <input type="text" v-model="renameCategoryText" @keyup.enter="confirmRenameCategory(c.id)" :aria-label="`Nouveau nom pour ${c.name}`" />
+                  <button type="button" class="icon-btn" aria-label="Valider le nouveau nom" title="Valider le nouveau nom" @click="confirmRenameCategory(c.id)">
+                    <IconAction name="check" />
+                  </button>
+                </template>
+                <template v-else>{{ c.name }}</template>
+              </td>
+              <td class="actions-col">
+                <button type="button" class="icon-btn" :aria-label="`Renommer l'enveloppe ${c.name}`" title="Renommer l'enveloppe" @click="startRenameCategory(c.id, c.name)">
+                  <IconAction name="edit" />
+                </button>
+                <button type="button" class="icon-btn danger" :aria-label="`Supprimer l'enveloppe ${c.name}`" title="Supprimer l'enveloppe" @click="removeCategory(c.id)">
+                  <IconAction name="trash" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </section>

@@ -38,4 +38,9 @@ export class SqliteAllocationRepository implements AllocationRepository {
     return (this.db.prepare('SELECT * FROM budget_allocations WHERE month = ? ORDER BY category_id').all(month) as AllocationRow[])
       .map(toAllocation);
   }
+
+  listAll(): Allocation[] {
+    return (this.db.prepare('SELECT * FROM budget_allocations ORDER BY month, category_id').all() as AllocationRow[])
+      .map(toAllocation);
+  }
 }
