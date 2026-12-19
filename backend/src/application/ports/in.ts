@@ -56,6 +56,20 @@ export interface TransactionUseCases {
   listTransactions(filter: TransactionFilter): Transaction[];
 }
 
+export interface ImportSummary {
+  accountsCreated: number;
+  groupsCreated: number;
+  categoriesCreated: number;
+  transactionsCreated: number;
+  transactionsSkippedDuplicate: number;
+  rowsSkippedZeroAmount: number;
+}
+
+export interface Ynab4ImportUseCases {
+  /** Importe un export registre YNAB4 (CSV tabulé) et retourne un résumé. */
+  importRegister(text: string): ImportSummary;
+}
+
 export interface BudgetUseCases {
   monthBudget(month: string): MonthBudgetView;
   readyToAssign(month: string): { month: string; incomeMins: Mins; allocatedMins: Mins; readyToAssignMins: Mins };

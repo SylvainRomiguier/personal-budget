@@ -18,6 +18,7 @@ import type {
   CategoryUseCases,
   GroupUseCases,
   TransactionUseCases,
+  Ynab4ImportUseCases,
 } from '../../application/ports/in.js';
 import type { TransactionFilter } from '../../application/ports/out.js';
 import {
@@ -37,6 +38,7 @@ export interface UseCases {
   groups: GroupUseCases;
   categories: CategoryUseCases;
   transactions: TransactionUseCases;
+  imports: Ynab4ImportUseCases;
   budget: BudgetUseCases;
 }
 
@@ -119,6 +121,17 @@ function monthParam(params: { month?: string }): string {
 }
 
 export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): void {
+
+  // --- import YNAB4 (U2) : registre CSV tabulé ; le corps peut dépasser 1 Mo ---
+
+  app.post('/api/import/ynab4/register', { bodyLimit: 64 * 1024 * 1024 }, async (request, reply) => {
+    const body = request.body as { text?: unknown } | null;
+    const text = typeof body?.text === 'string' ? body.text : undefined;
+    if (text === undefined || text.trim() === '') {
+      throw new InvalidInputError('Champ « text » requis (contenu du registre YNAB4)');
+    }
+    return useCases.imports.importRegister(text);
+  });
 
   // --- comptes (UC-01, UC-10) ---
 

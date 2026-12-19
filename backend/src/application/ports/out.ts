@@ -47,6 +47,13 @@ export interface TransactionRepository {
   list(filter: TransactionFilter): Transaction[];
 }
 
+export interface ImportRepository {
+  /** true si cette empreinte a déjà été importée (quel que soit le lot). */
+  existsFingerprint(fingerprint: string): boolean;
+  /** Trace qu'une transaction a été créée par un import (batch + empreinte). */
+  record(input: { batchId: string; fingerprint: string; transactionId: string }): void;
+}
+
 export interface AllocationRepository {
   /** Remplace intégralement les allocations du mois (transactionnel, FR-15). */
   replaceForMonth(month: string, allocations: ReadonlyArray<{ categoryId: string; allocatedMins: Mins }>): void;

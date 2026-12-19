@@ -8,14 +8,17 @@ import { AccountUseCasesImpl } from './application/usecases/account-use-cases.js
 import { CategoryUseCasesImpl, GroupUseCasesImpl } from './application/usecases/group-category-use-cases.js';
 import { TransactionUseCasesImpl } from './application/usecases/transaction-use-cases.js';
 import { BudgetUseCasesImpl } from './application/usecases/budget-use-cases.js';
+import { Ynab4ImportServiceImpl } from './application/import/ynab4-import-service.js';
 import type { UseCases } from './presentation/http/routes.js';
 
 export function createUseCases(stores: SqliteStores): UseCases {
+  const transactions = new TransactionUseCasesImpl(stores.transactions, stores.categories, stores.accounts);
   return {
     accounts: new AccountUseCasesImpl(stores.accounts),
     groups: new GroupUseCasesImpl(stores.categories),
     categories: new CategoryUseCasesImpl(stores.categories),
-    transactions: new TransactionUseCasesImpl(stores.transactions, stores.categories, stores.accounts),
+    transactions,
+    imports: new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, transactions),
     budget: new BudgetUseCasesImpl(stores.transactions, stores.categories, stores.allocations),
   };
 }
