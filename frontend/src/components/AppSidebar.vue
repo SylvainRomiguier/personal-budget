@@ -59,9 +59,7 @@ async function submitAdd(): Promise<void> {
     </div>
     <nav class="sidebar-nav">
       <RouterLink to="/">Tableau de bord</RouterLink>
-      <RouterLink to="/saisie">Saisie</RouterLink>
       <RouterLink to="/budget">Budget mensuel</RouterLink>
-      <RouterLink to="/transactions">Transactions</RouterLink>
       <RouterLink to="/comptes">Comptes &amp; enveloppes</RouterLink>
       <RouterLink to="/rapport">Rapport</RouterLink>
     </nav>

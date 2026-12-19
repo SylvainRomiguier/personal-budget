@@ -123,45 +123,42 @@ between envelopes, edit the values by hand (subtract from one envelope, add to
 another); each affected month saves itself on blur. The Solde column keeps
 amount + currency symbol on one line.
 
-### 4. Saisie (`/saisie`)
-
-Record a transaction:
-
-- **Expense (dépense)**: account, envelope (**required**), date, amount. Enter
-  the amount as a positive number — the app stores it as a debit and consumes
-  the envelope's allocation for that month.
-- **Income (revenu)**: increases the month's Ready to Assign (no envelope).
-- **Transfer (transfert)**: moves money between two accounts (single entry, no
-  envelope involved).
-- **Bénéficiaire** (optional): the payee of the transaction; searchable from
-  the Transactions view.
-
-### 5. Tableau de bord (`/`)
+### 4. Tableau de bord (`/`)
 
 Current month at a glance: Ready to Assign (with a visual alert if negative),
 balance of every account (negative balances shown in red), month selector
 (previous/next).
 
-### 6. Transactions (`/transactions`)
-
-Filter by account, envelope, period (`from`/`to`, inclusive), type, or free-text
-search on the note **or** the Bénéficiaire (payee). Each row offers icon
-actions: edit (opens a pre-filled dialog, PATCH on save) and delete (soft
-delete — the month's budget is recalculated accordingly).
-
-### 7. Rapport (`/rapport`)
+### 5. Rapport (`/rapport`)
 
 Simple report: expenses per envelope over a custom period `[from, to]`, with
 totals. Computed in the browser from the transactions list.
 
-### 8. Registre d'un compte (`/compte/:id`)
+### 6. Registre d'un compte (`/compte/:id`)
 
-Cliquez un compte dans la barre latérale pour ouvrir son registre : colonne « R »
-(réglée / non réglée), colonnes Date / Bénéficiaire / Enveloppe / Note / Débit /Crédit,
-et un pied de page « Solde réglé + Non réglées = Solde travail » avec un bouton de
-réconciliation qui marque les transactions non réglées comme réglées.
+Cliquez un compte dans la barre latérale pour ouvrir son registre : c'est le point
+d'entrée principal pour saisir les transactions (les menus « Transactions » et
+« Saisie » ont été supprimés).
 
-### 9. Import d'un export YNAB4
+- **Barre d'outils** : recherche texte (bénéficiaire / note) et filtre de dates
+  (ce mois-ci, mois dernier, cette année), calculés dans le navigateur ; ils ne
+  changent pas les soldes du pied de page.
+- **Édition en place** : cliquez une cellule (date, bénéficiaire, note, montant,
+  enveloppe) pour l'éditer directement ; Entrée ou perte de focus enregistre
+  (PATCH), Échap annule. La cellule « Enveloppe » permet aussi de changer le type
+  (dépense / revenu / transfert) ; un transfert exige un compte destination
+  différent du compte source.
+- **+ Ajouter une transaction** : le bouton en bas de registre ouvre une ligne
+  éditable (type, date, montant, enveloppe ou destination, bénéficiaire, note).
+- **Suppression** : l'icône corbeille d'une ligne demande confirmation avant un
+  soft delete (le budget du mois est recalculé).
+- **Colonne « R »** (réglée / non réglée) et pied de page « Solde réglé +
+  Non réglées = Solde travail » avec un bouton de réconciliation qui marque
+  toutes les transactions non réglées comme réglées.
+- Les montants se saisissent en valeur positive — le backend applique la
+  convention de signe (dépense négative, revenu positif).
+
+### 7. Import d'un export YNAB4
 
 Le registre YNAB4 (CSV tabulé, UTF-8 BOM, montants français) s'importe via
 `POST /api/import/ynab4/register` (corps `{ "text": <contenu du CSV> }`). Le
