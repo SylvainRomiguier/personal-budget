@@ -7,6 +7,8 @@ export interface Account {
   name: string;
   opening_balance_mins: number;
   position: number;
+  /** YNAB4 : compte dans le budget ou hors budget. */
+  on_budget: boolean;
   closed_at: string | null;
 }
 
@@ -35,6 +37,8 @@ export interface Transaction {
   type: TransactionType;
   note: string | null;
   payee: string | null;
+  /** YNAB4 : transaction réglée ou non (pied de page du registre). */
+  cleared: boolean;
   created_at: string;
   updated_at: string;
 }

@@ -59,4 +59,30 @@ export const MIGRATIONS_002_PAYEE = `
 ALTER TABLE transactions ADD COLUMN payee TEXT;
 `;
 
-export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE];
+/**
+ * v3 : drapeaux YNAB4 — comptes on/off budget + transactions réglées (handoff §6).
+ * cleared défaut 0 : une transaction créée à la main est non réglée par défaut ;
+ * seules l'import d'un fichier de rapprochement ou une action explicite la règlent.
+ */
+export const MIGRATIONS_003_YNAB4_FLAGS = `
+ALTER TABLE accounts ADD COLUMN on_budget INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE transactions ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0;
+`;
+
+/**
+ * v4 : suivi des imports CSV (déduplication par empreinte, spécifications §4.3).
+ * Une ligne par transaction importée ; l'empreinte évite les doublats entre imports.
+ */
+export const MIGRATIONS_004_IMPORTED_TRANSACTIONS = `
+CREATE TABLE imported_transactions (
+  id             TEXT PRIMARY KEY,
+  batch_id       TEXT NOT NULL,
+  fingerprint    TEXT NOT NULL,
+  transaction_id TEXT REFERENCES transactions(id),
+  UNIQUE(batch_id, fingerprint)
+);
+
+CREATE INDEX idx_imported_fingerprint ON imported_transactions(fingerprint);
+`;
+
+export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS];

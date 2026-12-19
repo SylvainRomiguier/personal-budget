@@ -17,6 +17,7 @@ import { currentMonthKey } from '../utils/dates.js';
 
 export const useBudgetStore = defineStore('budget', () => {
   const accounts = ref<Account[]>([]);
+  const allAccounts = ref<Account[]>([]); // inclut les comptes clôturés (sidebar YNAB4)
   const groups = ref<CategoryGroup[]>([]);
   const categories = ref<Category[]>([]);
   const transactions = ref<Transaction[]>([]);
@@ -40,6 +41,10 @@ export const useBudgetStore = defineStore('budget', () => {
 
   async function loadAccounts(): Promise<void> {
     accounts.value = (await api.listAccounts()).accounts;
+  }
+
+  async function loadAllAccounts(): Promise<void> {
+    allAccounts.value = (await api.listAccounts(true)).accounts;
   }
 
   async function loadStructure(): Promise<void> {
@@ -66,7 +71,7 @@ export const useBudgetStore = defineStore('budget', () => {
 
   async function init(): Promise<void> {
     clearMessages();
-    await Promise.all([loadAccounts(), loadStructure(), loadTransactions({})]);
+    await Promise.all([loadAccounts(), loadAllAccounts(), loadStructure(), loadTransactions({})]);
     await loadMonthData();
   }
 
@@ -110,7 +115,7 @@ export const useBudgetStore = defineStore('budget', () => {
     clearMessages();
     await api.createAccount({ name, opening_balance_mins: openingBalanceMins });
     info.value = `Compte « ${name} » ajouté`; // CR-4 FR-15 : retour positif après création
-    await loadAccounts();
+    await Promise.all([loadAccounts(), loadAllAccounts()]);
   }
 
   async function updateAccount(id: string, patch: { name?: string; opening_balance_mins?: number }): Promise<void> {
@@ -122,7 +127,7 @@ export const useBudgetStore = defineStore('budget', () => {
   async function closeAccount(id: string): Promise<void> {
     clearMessages();
     await api.closeAccount(id);
-    await loadAccounts();
+    await Promise.all([loadAccounts(), loadAllAccounts()]);
   }
 
   async function createGroup(name: string): Promise<void> {
@@ -172,7 +177,7 @@ export const useBudgetStore = defineStore('budget', () => {
   }
 
   return {
-    accounts, groups, categories, transactions, month, budget, readyToAssign, error, info,
+    accounts, allAccounts, groups, categories, transactions, month, budget, readyToAssign, error, info,
     openAccounts, activeCategories,
     init, setMonth, loadMonthData, loadTransactions,
     addTransaction, updateTransaction, removeTransaction,

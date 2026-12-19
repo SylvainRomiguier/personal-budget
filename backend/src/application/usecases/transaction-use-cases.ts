@@ -54,6 +54,9 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       type: input.type,
       note: input.note ?? null,
       payee: null,
+      // Une transaction créée à la main est non réglée par défaut (règle utilisateur).
+      // L'import d'un fichier de rapprochement passe explicitement cleared: true.
+      cleared: input.cleared ?? false,
       deletedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -80,6 +83,7 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       type: merged.type,
       note: merged.note,
       payee: merged.payee,
+      cleared: merged.cleared,
     });
     return this.transactions.findById(id)!;
   }
@@ -110,6 +114,7 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       const trimmed = (input.payee ?? '').trim();
       target.payee = trimmed === '' ? null : trimmed;
     }
+    if (input.cleared !== undefined) target.cleared = input.cleared;
 
     // --- compte requis ---
     if (!target.accountId) throw new InvalidInputError('account_id est requis');
@@ -128,9 +133,12 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
     // --- règles par type ---
     switch (target.type) {
       case 'expense': {
-        // FR-10 / A2 : une dépense exige une enveloppe.
-        if (!target.categoryId) {
-          throw new BusinessRuleError(EXPENSE_WITHOUT_CATEGORY, 'Une dépense exige une enveloppe (category_id)');
+        // FR-10 / A2 : une dépense d'un compte DU BUDGET exige une enveloppe.
+        // Les comptes hors budget (YNAB4 off-budget) n'exigent pas d'enveloppe ;
+        // si le compte n'existe pas encore, ensureReferencesExist lèvera UNKNOWN_ACCOUNT.
+        const account = this.accounts.findById(target.accountId);
+        if (!target.categoryId && account !== null && account.onBudget) {
+          throw new BusinessRuleError(EXPENSE_WITHOUT_CATEGORY, 'Une dépense d\'un compte du budget exige une enveloppe (category_id)');
         }
         break;
       }
@@ -162,8 +170,10 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
         throw new BusinessRuleError(UNKNOWN_ACCOUNT, `Compte destination inconnu : ${t.transferAccountId}`);
       }
     }
-    if (t.type === 'expense') {
-      const category = this.categories.findCategoryById(t.categoryId!);
+    // Une dépense n'a besoin d'une enveloppe que si le compte est dans le budget ;
+    // si une enveloppe est fournie (tout compte), elle doit exister et être active.
+    if (t.type === 'expense' && t.categoryId !== null) {
+      const category = this.categories.findCategoryById(t.categoryId);
       if (!category || category.deletedAt !== null) {
         throw new BusinessRuleError(UNKNOWN_CATEGORY, `Enveloppe inconnue ou supprimée : ${t.categoryId}`);
       }

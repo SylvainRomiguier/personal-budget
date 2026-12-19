@@ -18,6 +18,7 @@ import type {
   CategoryUseCases,
   GroupUseCases,
   TransactionUseCases,
+  Ynab4ImportUseCases,
 } from '../../application/ports/in.js';
 import type { TransactionFilter } from '../../application/ports/out.js';
 import {
@@ -37,6 +38,7 @@ export interface UseCases {
   groups: GroupUseCases;
   categories: CategoryUseCases;
   transactions: TransactionUseCases;
+  imports: Ynab4ImportUseCases;
   budget: BudgetUseCases;
 }
 
@@ -48,6 +50,7 @@ function accountJson(a: Account) {
     name: a.name,
     opening_balance_mins: a.openingBalanceMins,
     position: a.position,
+    on_budget: a.onBudget,
     closed_at: a.closedAt,
   };
 }
@@ -71,6 +74,7 @@ function transactionJson(t: Transaction) {
     type: t.type,
     note: t.note,
     payee: t.payee,
+    cleared: t.cleared,
     created_at: t.createdAt,
     updated_at: t.updatedAt,
   };
@@ -118,6 +122,17 @@ function monthParam(params: { month?: string }): string {
 
 export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): void {
 
+  // --- import YNAB4 (U2) : registre CSV tabulé ; le corps peut dépasser 1 Mo ---
+
+  app.post('/api/import/ynab4/register', { bodyLimit: 64 * 1024 * 1024 }, async (request, reply) => {
+    const body = request.body as { text?: unknown } | null;
+    const text = typeof body?.text === 'string' ? body.text : undefined;
+    if (text === undefined || text.trim() === '') {
+      throw new InvalidInputError('Champ « text » requis (contenu du registre YNAB4)');
+    }
+    return useCases.imports.importRegister(text);
+  });
+
   // --- comptes (UC-01, UC-10) ---
 
   app.get('/api/accounts', async (request, reply) => {
@@ -141,6 +156,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     const account = useCases.accounts.updateAccount(id, {
       name: body.name,
       openingBalanceMins: body.opening_balance_mins,
+      onBudget: body.on_budget,
     });
     return { account: accountJson(account) };
   });
@@ -245,6 +261,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     if (body.type !== undefined) patch.type = body.type;
     if (body.note !== undefined) patch.note = body.note;
     if (body.payee !== undefined) patch.payee = body.payee;
+    if (body.cleared !== undefined) patch.cleared = body.cleared;
     return { transaction: transactionJson(useCases.transactions.updateTransaction(id, patch)) };
   });
 

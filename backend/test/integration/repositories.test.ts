@@ -15,8 +15,8 @@ beforeEach(() => {
 describe('SqliteAccountRepository', () => {
   it('insère, liste, met à jour, clôture (soft) — FR-03/04/05', () => {
     const repo = stores.accounts;
-    repo.insert({ id: 'a1', name: 'Courant', openingBalanceMins: 10000, position: 0, closedAt: null });
-    repo.insert({ id: 'a2', name: 'Livret', openingBalanceMins: -500, position: 1, closedAt: null });
+    repo.insert({ id: 'a1', name: 'Courant', openingBalanceMins: 10000, position: 0, onBudget: true, closedAt: null });
+    repo.insert({ id: 'a2', name: 'Livret', openingBalanceMins: -500, position: 1, onBudget: true, closedAt: null });
 
     expect(repo.list({}).map((a) => a.id)).toEqual(['a1', 'a2']);
     expect(repo.list({ includeClosed: true })).toHaveLength(2);
@@ -36,6 +36,17 @@ describe('SqliteAccountRepository', () => {
 
   it('findById sur un id inconnu renvoie null', () => {
     expect(stores.accounts.findById('nope')).toBeNull();
+  });
+
+  it('on_budget : défaut true, PATCH via update bascule le drapeau (YNAB4 off-budget)', () => {
+    const repo = stores.accounts;
+    repo.insert({ id: 'a1', name: 'Courant', openingBalanceMins: 0, position: 0, onBudget: true, closedAt: null });
+    expect(repo.findById('a1')?.onBudget).toBe(true);
+
+    repo.update('a1', { onBudget: false });
+    expect(repo.findById('a1')?.onBudget).toBe(false);
+    // autres champs inchangés
+    expect(repo.findById('a1')?.name).toBe('Courant');
   });
 });
 
@@ -81,8 +92,8 @@ describe('SqliteCategoryRepository — groupes & enveloppes', () => {
 
 describe('SqliteTransactionRepository — filtres (FR-13)', () => {
   beforeEach(() => {
-    stores.accounts.insert({ id: 'a1', name: 'A', openingBalanceMins: 0, position: 0, closedAt: null });
-    stores.accounts.insert({ id: 'a2', name: 'B', openingBalanceMins: 0, position: 1, closedAt: null });
+    stores.accounts.insert({ id: 'a1', name: 'A', openingBalanceMins: 0, position: 0, onBudget: true, closedAt: null });
+    stores.accounts.insert({ id: 'a2', name: 'B', openingBalanceMins: 0, position: 1, onBudget: true, closedAt: null });
     stores.categories.insertGroup({ id: 'g1', name: 'G', position: 0, deletedAt: null });
     stores.categories.insertCategory({ id: 'c1', groupId: 'g1', name: 'C1', position: 0, deletedAt: null });
   });
@@ -91,6 +102,7 @@ describe('SqliteTransactionRepository — filtres (FR-13)', () => {
     id: '', accountId: 'a1', categoryId: null as string | null, transferAccountId: null as string | null,
     date: '2026-03-10', amountMins: 0, type: 'expense' as const, note: null as string | null,
     payee: null as string | null,
+    cleared: true,
     deletedAt: null as string | null, createdAt: '2026-03-10T00:00:00.000Z', updatedAt: '2026-03-10T00:00:00.000Z',
   };
 

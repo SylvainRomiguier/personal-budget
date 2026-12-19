@@ -6,7 +6,7 @@ function tx(over: Partial<Transaction>): Transaction {
   return {
     id: '1', account_id: 'A', category_id: null, transfer_account_id: null,
     date: '2026-03-01', amount_mins: 0, type: 'expense', note: null, payee: null,
-    created_at: '', updated_at: '', ...over,
+    cleared: true, created_at: '', updated_at: '', ...over,
   };
 }
 

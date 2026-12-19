@@ -8,7 +8,7 @@ import type { Mins, TransactionType } from '../../domain/value-objects/mins.js';
 
 export interface AccountRepository {
   insert(account: Account): void;
-  update(id: string, patch: { name?: string; openingBalanceMins?: Mins }): void;
+  update(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean }): void;
   close(id: string, closedAt: string): void;
   list(opts: { includeClosed?: boolean }): Account[];
   findById(id: string): Account | null;
@@ -45,6 +45,13 @@ export interface TransactionRepository {
   softDelete(id: string, deletedAt: string): void;
   findById(id: string): Transaction | null;
   list(filter: TransactionFilter): Transaction[];
+}
+
+export interface ImportRepository {
+  /** true si cette empreinte a déjà été importée (quel que soit le lot). */
+  existsFingerprint(fingerprint: string): boolean;
+  /** Trace qu'une transaction a été créée par un import (batch + empreinte). */
+  record(input: { batchId: string; fingerprint: string; transactionId: string }): void;
 }
 
 export interface AllocationRepository {

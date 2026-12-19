@@ -28,7 +28,7 @@ describe('FR-01/02 — monnaie en centimes entiers & convention de signe', () =>
     const t = (over: Partial<Transaction>): Transaction => ({
       id: '1', accountId: 'A', categoryId: null, transferAccountId: null,
       date: '2026-01-01', amountMins: -100, type: 'expense', note: null, payee: null,
-      deletedAt: null, createdAt: '', updatedAt: '', ...over,
+      cleared: true, deletedAt: null, createdAt: '', updatedAt: '', ...over,
     });
     expect(contributionToBalance(t({ type: 'expense', amountMins: -100 }), 'A')).toBe(-100);
     expect(contributionToBalance(t({ type: 'income', amountMins: 500 }), 'A')).toBe(500);

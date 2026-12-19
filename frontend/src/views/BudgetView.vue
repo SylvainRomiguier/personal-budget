@@ -87,6 +87,23 @@ function slide(delta: number): void {
   void loadWindow();
 }
 
+// --- U4 : barre d'onglets de mois + cellule d'année (chrome YNAB4) ---
+
+const yearOfWindow = computed(() => Number(windowStart.value.slice(0, 4)));
+const yearMonths = computed(() =>
+  Array.from({ length: 12 }, (_, i) => `${yearOfWindow.value}-${String(i + 1).padStart(2, '0')}`),
+);
+function changeYear(delta: number): void {
+  windowStart.value = `${yearOfWindow.value + delta}-${windowStart.value.slice(5)}`;
+  focusedMonth.value = windowStart.value;
+  void loadWindow();
+}
+function selectMonthTab(m: string): void {
+  if (!months.value.includes(m)) windowStart.value = m;
+  focusedMonth.value = m;
+  void loadWindow();
+}
+
 function focusMonth(m: string): void {
   focusedMonth.value = m;
 }
@@ -380,6 +397,20 @@ onMounted(() => {
       </div>
     </div>
 
+    <div class="month-tabs" role="tablist" aria-label="Mois de l'année">
+      <button class="year-arrow" aria-label="Année précédente" @click="changeYear(-1)">◀</button>
+      <span class="year-cell">{{ yearOfWindow }}</span>
+      <button
+        v-for="m in yearMonths"
+        :key="m"
+        class="month-tab"
+        :class="{ active: focusedMonth === m }"
+        :aria-label="`Cibler ${shortMonthLabel(m)}`"
+        @click="selectMonthTab(m)"
+      >{{ shortMonthLabel(m).split(' ')[0] }}</button>
+      <button class="year-arrow" aria-label="Année suivante" @click="changeYear(1)">▶</button>
+    </div>
+
     <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
     <div v-if="store.info" class="alert info" role="status">{{ store.info }}</div>
 
@@ -566,6 +597,20 @@ onMounted(() => {
 /* CR-1 : la vue remplit la hauteur restante ; la grille défile en interne (deux axes). */
 .budget-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .budget-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+/* U4 : barre d'onglets de mois (chrome YNAB4) — cellule d'année + 12 onglets, actif bleu. */
+.month-tabs { display: flex; align-items: stretch; gap: 2px; margin-bottom: 12px; overflow-x: auto; }
+.year-cell {
+  display: inline-flex; align-items: center; padding: 6px 14px; font-weight: 700;
+  background: #24313a; color: #fff; border-radius: 6px 0 0 6px;
+}
+.year-arrow { background: #24313a; color: #cfe0ea; border-radius: 0; padding: 6px 8px; font-size: 0.7rem; }
+.year-arrow:hover { background: #33454f; }
+.month-tab {
+  background: #3c4a54; color: #dce8ef; border-radius: 0; padding: 6px 12px; font-size: 0.85rem;
+  text-transform: capitalize;
+}
+.month-tab:hover { background: #4a5a66; }
+.month-tab.active { background: var(--blue); color: #fff; font-weight: 700; }
 .toolbar-controls { display: flex; align-items: center; gap: 8px; }
 .toolbar-controls input[type="search"] { width: 220px; }
 .grid-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
@@ -597,7 +642,10 @@ onMounted(() => {
 .ynab-grid td.num input.num { border-color: transparent; background: transparent; width: 100%; }
 .ynab-grid td.num input.num:hover { border-color: var(--border); }
 .ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; }
-.ynab-grid thead tr:first-child th { position: sticky; top: 0; z-index: 3; background: var(--card); }
+.ynab-grid thead tr:first-child th { position: sticky; top: 0; z-index: 3; background: #24313a; color: #fff; }
+.ynab-grid thead tr:first-child th .month-label { color: #fff; }
+.ynab-grid thead tr:first-child th .rta { color: #cfe0ea; }
+.ynab-grid thead tr:first-child th.focused-month { background: var(--blue); }
 .ynab-grid thead tr:first-child th.focused-month { background: #eaf1fb; }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .rta.negative { color: var(--danger); font-weight: 700; }

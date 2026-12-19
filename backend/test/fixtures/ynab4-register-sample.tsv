@@ -1,0 +1,9 @@
+﻿Account	Flag	Check Number	Date	Payee	Category	Master Category	Sub Category	Memo	Outflow	Inflow	Cleared	Running Balance
+Courant			01/03/2016	Starting Balance					0,00€	3575,06€	R	3575,06€
+Courant			02/03/2016	Courses	Buts:Alimentation	Buts			45,90€	0,00€	R	3530,06€
+Hors			03/03/2016	PRLV EDF					80,00€	0,00€	U	3450,06€
+Courant			04/03/2016	Salaire		Income			0,00€	2000,00€	C	5450,06€
+Ferme			05/03/2016	Starting Balance					392,42€	0,00€	R	5057,64€
+Courant			06/03/2016	Transfer : Hors					100,00€	0,00€	R	4957,64€
+Hors			06/03/2016	Transfer : Courant					0,00€	100,00€	R	3550,06€
+Courant			07/03/2016	Zero					0,00€	0,00€	R	3550,06€

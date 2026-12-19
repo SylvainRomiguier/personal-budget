@@ -53,6 +53,14 @@ Environment variables (both optional):
 |-----------|----------------------------|---------------------------|
 | `PORT`    | `3000`                     | API port                  |
 | `DB_PATH` | `backend/data/budget.db`   | SQLite database file path |
+| `YNAB4_ON_BUDGET_ACCOUNTS`    | _(empty)_ | Comptes YNAB4 dans le budget (import) |
+| `YNAB4_OFF_BUDGET_ACCOUNTS`   | _(empty)_ | Comptes hors budget (informatif) |
+| `YNAB4_CLOSED_ACCOUNTS`        | _(empty)_ | Comptes clôturés YNAB4 (import) |
+
+Les trois listes YNAB4 se règlent dans un fichier `.env` à la racine (gitignoré) ;
+copiez `.env.example` vers `.env` et renseignez vos valeurs (noms exacts de la colonne
+« Account », séparés par des virgules). Elles pilotent le classement des comptes à
+l'import du registre (on-budget / hors-budget / clôturés) et restent hors du dépôt.
 
 Example: `PORT=4000 DB_PATH=./my-budget.db npm start`
 
@@ -77,7 +85,7 @@ The four rules:
 3. Age your money
 4. Live off last month's income
 
-The navigation bar has six views (in French):
+A YNAB4-style left sidebar navigates between the views (in French):
 
 ### 1. First launch
 
@@ -145,6 +153,21 @@ delete — the month's budget is recalculated accordingly).
 
 Simple report: expenses per envelope over a custom period `[from, to]`, with
 totals. Computed in the browser from the transactions list.
+
+### 8. Registre d'un compte (`/compte/:id`)
+
+Cliquez un compte dans la barre latérale pour ouvrir son registre : colonne « R »
+(réglée / non réglée), colonnes Date / Bénéficiaire / Enveloppe / Note / Débit /Crédit,
+et un pied de page « Solde réglé + Non réglées = Solde travail » avec un bouton de
+réconciliation qui marque les transactions non réglées comme réglées.
+
+### 9. Import d'un export YNAB4
+
+Le registre YNAB4 (CSV tabulé, UTF-8 BOM, montants français) s'importe via
+`POST /api/import/ynab4/register` (corps `{ "text": <contenu du CSV> }`). Le
+classement des comptes (dans le budget / hors budget / clôturés) vient des listes
+`.env` ci-dessus ; les transferts miroirs sont fusionnés et les ré-imports sont
+dédupliqués par empreinte (aucun doublon).
 
 ## Architecture (for contributors)
 

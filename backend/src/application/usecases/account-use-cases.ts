@@ -24,6 +24,7 @@ export class AccountUseCasesImpl implements AccountUseCases {
       name: requireName(input.name),
       openingBalanceMins: input.openingBalanceMins ?? 0,
       position: this.nextPosition(),
+      onBudget: true,
       closedAt: null,
     };
     this.accounts.insert(account);
@@ -34,12 +35,13 @@ export class AccountUseCasesImpl implements AccountUseCases {
     return this.updateAccount(id, { name });
   }
 
-  updateAccount(id: string, patch: { name?: string; openingBalanceMins?: Mins }): Account {
+  updateAccount(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean }): Account {
     const existing = this.accounts.findById(id);
     if (!existing) throw new NotFoundError('Compte', id);
-    const cleanPatch: { name?: string; openingBalanceMins?: Mins } = {};
+    const cleanPatch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean } = {};
     if (patch.name !== undefined) cleanPatch.name = requireName(patch.name);
     if (patch.openingBalanceMins !== undefined) cleanPatch.openingBalanceMins = patch.openingBalanceMins;
+    if (patch.onBudget !== undefined) cleanPatch.onBudget = patch.onBudget;
     if (Object.keys(cleanPatch).length > 0) this.accounts.update(id, cleanPatch);
     return this.accounts.findById(id)!;
   }

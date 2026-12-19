@@ -32,7 +32,7 @@ function tx(date: string, categoryId: string | null, amountMins: number) {
   return {
     id: `${date}-${categoryId ?? 'none'}`, account_id: 'acc1', category_id: categoryId,
     transfer_account_id: null, date, amount_mins: amountMins, type: 'expense' as const,
-    note: null, payee: null, created_at: '', updated_at: '',
+    note: null, payee: null, cleared: true, created_at: '', updated_at: '',
   };
 }
 
