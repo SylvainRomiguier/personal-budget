@@ -19,6 +19,7 @@ export const createAccountSchema = z.object({
 export const patchAccountSchema = z.object({
   name: z.string().trim().min(1).optional(),
   opening_balance_mins: z.number().int().optional(),
+  on_budget: z.boolean().optional(),
 });
 
 export const patchNameSchema = z.object({
@@ -47,7 +48,9 @@ export const createTransactionSchema = z.object({
   payee: z.string().nullish(),
 });
 
-export const patchTransactionSchema = createTransactionSchema.partial();
+export const patchTransactionSchema = createTransactionSchema.partial().extend({
+  cleared: z.boolean().optional(),
+});
 
 export const allocationsSchema = z.object({
   allocations: z.array(

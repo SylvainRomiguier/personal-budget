@@ -24,13 +24,13 @@ vi.mock('../src/api/client.js', () => ({
 import { api } from '../src/api/client.js';
 
 const accounts = [
-  { id: 'acc1', name: 'Courant', opening_balance_mins: 10000, position: 0, closed_at: null },
-  { id: 'acc2', name: 'Épargne', opening_balance_mins: 0, position: 1, closed_at: null },
+  { id: 'acc1', name: 'Courant', opening_balance_mins: 10000, position: 0, on_budget: true, closed_at: null },
+  { id: 'acc2', name: 'Épargne', opening_balance_mins: 0, position: 1, on_budget: true, closed_at: null },
 ];
 const categories = [{ id: 'cat1', group_id: 'grp1', name: 'Courses', position: 0, deleted_at: null }];
 const transactions: Transaction[] = [
-  { id: 't1', account_id: 'acc1', category_id: 'cat1', transfer_account_id: null, date: '2026-03-15', amount_mins: -2500, type: 'expense', note: 'restaurant', payee: 'Carrefour', created_at: '', updated_at: '' },
-  { id: 't2', account_id: 'acc1', category_id: null, transfer_account_id: 'acc2', date: '2026-03-01', amount_mins: 5000, type: 'transfer', note: null, payee: null, created_at: '', updated_at: '' },
+  { id: 't1', account_id: 'acc1', category_id: 'cat1', transfer_account_id: null, date: '2026-03-15', amount_mins: -2500, type: 'expense', note: 'restaurant', payee: 'Carrefour', cleared: true, created_at: '', updated_at: '' },
+  { id: 't2', account_id: 'acc1', category_id: null, transfer_account_id: 'acc2', date: '2026-03-01', amount_mins: 5000, type: 'transfer', note: null, payee: null, cleared: true, created_at: '', updated_at: '' },
 ];
 
 beforeEach(() => {

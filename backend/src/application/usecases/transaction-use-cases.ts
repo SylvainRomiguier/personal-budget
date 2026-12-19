@@ -54,6 +54,7 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       type: input.type,
       note: input.note ?? null,
       payee: null,
+      cleared: input.cleared ?? true,
       deletedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -80,6 +81,7 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       type: merged.type,
       note: merged.note,
       payee: merged.payee,
+      cleared: merged.cleared,
     });
     return this.transactions.findById(id)!;
   }
@@ -110,6 +112,7 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       const trimmed = (input.payee ?? '').trim();
       target.payee = trimmed === '' ? null : trimmed;
     }
+    if (input.cleared !== undefined) target.cleared = input.cleared;
 
     // --- compte requis ---
     if (!target.accountId) throw new InvalidInputError('account_id est requis');

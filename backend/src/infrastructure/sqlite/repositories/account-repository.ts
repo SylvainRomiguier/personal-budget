@@ -12,6 +12,7 @@ interface AccountRow {
   name: string;
   opening_balance_mins: number;
   position: number;
+  on_budget: number;
   closed_at: string | null;
 }
 
@@ -21,6 +22,7 @@ function toAccount(row: AccountRow): Account {
     name: row.name,
     openingBalanceMins: row.opening_balance_mins,
     position: row.position,
+    onBudget: row.on_budget === 1,
     closedAt: row.closed_at,
   };
 }
@@ -30,11 +32,11 @@ export class SqliteAccountRepository implements AccountRepository {
 
   insert(account: Account): void {
     this.db
-      .prepare('INSERT INTO accounts (id, name, opening_balance_mins, position, closed_at) VALUES (?, ?, ?, ?, ?)')
-      .run(account.id, account.name, account.openingBalanceMins, account.position, account.closedAt);
+      .prepare('INSERT INTO accounts (id, name, opening_balance_mins, position, on_budget, closed_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(account.id, account.name, account.openingBalanceMins, account.position, account.onBudget ? 1 : 0, account.closedAt);
   }
 
-  update(id: string, patch: { name?: string; openingBalanceMins?: Mins }): void {
+  update(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean }): void {
     const sets: string[] = [];
     const params: unknown[] = [];
     if (patch.name !== undefined) {
@@ -44,6 +46,10 @@ export class SqliteAccountRepository implements AccountRepository {
     if (patch.openingBalanceMins !== undefined) {
       sets.push('opening_balance_mins = ?');
       params.push(patch.openingBalanceMins);
+    }
+    if (patch.onBudget !== undefined) {
+      sets.push('on_budget = ?');
+      params.push(patch.onBudget ? 1 : 0);
     }
     if (sets.length === 0) return;
     params.push(id);

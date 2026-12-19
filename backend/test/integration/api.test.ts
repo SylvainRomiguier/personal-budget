@@ -267,6 +267,37 @@ describe('Budget mensuel — UC-07/08/09', () => {
   });
 });
 
+describe('YNAB4 flags — on_budget / cleared (U1)', () => {
+  it('compte : on_budget défaut true, PATCH bascule le drapeau', async () => {
+    const created = await json(await app.inject({ method: 'POST', url: '/api/accounts', payload: { name: 'Courant' } }));
+    expect(created.account.on_budget).toBe(true);
+
+    const patched = await json(await app.inject({ method: 'PATCH', url: `/api/accounts/${created.account.id}`, payload: { on_budget: false } }));
+    expect(patched.account.on_budget).toBe(false);
+
+    const listed = await json(await app.inject({ method: 'GET', url: '/api/accounts' }));
+    expect(listed.accounts[0].on_budget).toBe(false);
+  });
+
+  it('transaction : cleared défaut true, PATCH bascule, GET liste le drapeau', async () => {
+    const { accountId, categoryId } = await seedStructure();
+    const created = await json(await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, category_id: categoryId, date: '2026-03-05', amount_mins: 1500, type: 'expense' } }));
+    expect(created.transaction.cleared).toBe(true);
+
+    const patched = await json(await app.inject({ method: 'PATCH', url: `/api/transactions/${created.transaction.id}`, payload: { cleared: false } }));
+    expect(patched.transaction.cleared).toBe(false);
+
+    const listed = await json(await app.inject({ method: 'GET', url: '/api/transactions' }));
+    expect(listed.transactions[0].cleared).toBe(false);
+  });
+
+  it('400 sur drapeau non booléen (on_budget / cleared)', async () => {
+    const acc = await json(await app.inject({ method: 'POST', url: '/api/accounts', payload: { name: 'X' } }));
+    expect((await app.inject({ method: 'PATCH', url: `/api/accounts/${acc.account.id}`, payload: { on_budget: 'yes' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PATCH', url: '/api/transactions/nope', payload: { cleared: 'yes' } })).statusCode).toBe(400);
+  });
+});
+
 describe('Conventions d\'erreur', () => {
   it('format {"error":{"code","message"}} pour 404 et 400', async () => {
     const patch404 = await json(await app.inject({ method: 'PATCH', url: '/api/transactions/nope', payload: {} }));

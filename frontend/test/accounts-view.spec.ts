@@ -29,7 +29,7 @@ vi.mock('../src/api/client.js', () => ({
 import { api } from '../src/api/client.js';
 
 const accounts = [
-  { id: 'acc1', name: 'Courant', opening_balance_mins: 10000, position: 0, closed_at: null },
+  { id: 'acc1', name: 'Courant', opening_balance_mins: 10000, position: 0, on_budget: true, closed_at: null },
 ];
 const groups = [{ id: 'grp1', name: 'Vie courante', position: 0, deleted_at: null }];
 const categories = [{ id: 'cat1', group_id: 'grp1', name: 'Courses', position: 0, deleted_at: null }];

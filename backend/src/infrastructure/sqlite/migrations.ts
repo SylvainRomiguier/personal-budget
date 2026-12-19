@@ -59,4 +59,10 @@ export const MIGRATIONS_002_PAYEE = `
 ALTER TABLE transactions ADD COLUMN payee TEXT;
 `;
 
-export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE];
+/** v3 : drapeaux YNAB4 — comptes on/off budget + transactions réglées (handoff §6). */
+export const MIGRATIONS_003_YNAB4_FLAGS = `
+ALTER TABLE accounts ADD COLUMN on_budget INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE transactions ADD COLUMN cleared INTEGER NOT NULL DEFAULT 1;
+`;
+
+export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS];

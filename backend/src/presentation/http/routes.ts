@@ -48,6 +48,7 @@ function accountJson(a: Account) {
     name: a.name,
     opening_balance_mins: a.openingBalanceMins,
     position: a.position,
+    on_budget: a.onBudget,
     closed_at: a.closedAt,
   };
 }
@@ -71,6 +72,7 @@ function transactionJson(t: Transaction) {
     type: t.type,
     note: t.note,
     payee: t.payee,
+    cleared: t.cleared,
     created_at: t.createdAt,
     updated_at: t.updatedAt,
   };
@@ -141,6 +143,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     const account = useCases.accounts.updateAccount(id, {
       name: body.name,
       openingBalanceMins: body.opening_balance_mins,
+      onBudget: body.on_budget,
     });
     return { account: accountJson(account) };
   });
@@ -245,6 +248,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     if (body.type !== undefined) patch.type = body.type;
     if (body.note !== undefined) patch.note = body.note;
     if (body.payee !== undefined) patch.payee = body.payee;
+    if (body.cleared !== undefined) patch.cleared = body.cleared;
     return { transaction: transactionJson(useCases.transactions.updateTransaction(id, patch)) };
   });
 

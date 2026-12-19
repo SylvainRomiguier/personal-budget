@@ -15,7 +15,7 @@ export interface CreateAccountInput {
 export interface AccountUseCases {
   createAccount(input: CreateAccountInput): Account;
   renameAccount(id: string, name: string): Account;
-  updateAccount(id: string, patch: { name?: string; openingBalanceMins?: Mins }): Account;
+  updateAccount(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean }): Account;
   closeAccount(id: string): void;
   listAccounts(opts: { includeClosed?: boolean }): Account[];
 }
@@ -43,6 +43,8 @@ export interface CreateTransactionInput {
   type: TransactionType;
   note?: string | null;
   payee?: string | null;
+  /** YNAB4 : réglée (défaut true). Le pied de page du registre dérive de ce drapeau. */
+  cleared?: boolean;
 }
 
 export type UpdateTransactionInput = Partial<CreateTransactionInput>;
