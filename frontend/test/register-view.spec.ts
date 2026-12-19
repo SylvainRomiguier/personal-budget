@@ -1,0 +1,274 @@
+/**
+ * Tests du registre YNAB4 (/compte/:id) — SPEC.md C2/C3/C4 :
+ * filtres toolbar, édition en place, brouillon (création), suppression confirmée.
+ */
+import { vi, beforeEach, describe, it, expect } from 'vitest';
+import { mount, flushPromises } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import RegisterView from '../src/views/RegisterView.vue';
+import { currentMonthKey, shiftMonth } from '../src/utils/dates.js';
+import type { Transaction } from '../src/api/types.js';
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ params: { id: 'acc1' } }),
+}));
+
+vi.mock('../src/api/client.js', () => ({
+  ApiError: class ApiError extends Error {
+    constructor(public code: string, message: string) { super(message); this.name = 'ApiError'; }
+  },
+  api: {
+    listAccounts: vi.fn(async () => ({ accounts: [] })),
+    listGroups: vi.fn(async () => ({ groups: [] })),
+    listCategories: vi.fn(async () => ({ categories: [] })),
+    listTransactions: vi.fn(async () => ({ transactions: [] })),
+    getBudget: vi.fn(async () => null),
+    getReadyToAssign: vi.fn(async () => null),
+    createTransaction: vi.fn(async () => ({ transaction: {} })),
+    patchTransaction: vi.fn(async () => ({ transaction: {} })),
+    deleteTransaction: vi.fn(async () => undefined),
+  },
+}));
+
+import { api } from '../src/api/client.js';
+
+const accounts = [
+  { id: 'acc1', name: 'Courant', opening_balance_mins: 0, position: 0, on_budget: true, closed_at: null },
+  { id: 'acc2', name: 'Épargne', opening_balance_mins: 0, position: 1, on_budget: true, closed_at: null },
+];
+const groups = [{ id: 'grp1', name: 'Vie courante', position: 0, deleted_at: null }];
+const categories = [{ id: 'cat1', group_id: 'grp1', name: 'Courses', position: 0, deleted_at: null }];
+
+const thisMonth = currentMonthKey();
+const lastMonth = shiftMonth(thisMonth, -1);
+
+const transactions: Transaction[] = [
+  { id: 't1', account_id: 'acc1', category_id: 'cat1', transfer_account_id: null, date: `${thisMonth}-15`, amount_mins: -2500, type: 'expense', note: 'restaurant', payee: 'Carrefour', cleared: true, created_at: '', updated_at: '' },
+  { id: 't2', account_id: 'acc1', category_id: null, transfer_account_id: 'acc2', date: `${thisMonth}-01`, amount_mins: 5000, type: 'transfer', note: null, payee: null, cleared: true, created_at: '', updated_at: '' },
+  { id: 't3', account_id: 'acc1', category_id: null, transfer_account_id: null, date: `${lastMonth}-20`, amount_mins: 1000, type: 'income', note: null, payee: 'Salaire', cleared: false, created_at: '', updated_at: '' },
+  { id: 't4', account_id: 'acc2', category_id: 'cat1', transfer_account_id: null, date: `${thisMonth}-10`, amount_mins: -500, type: 'expense', note: null, payee: 'Autre compte', cleared: true, created_at: '', updated_at: '' },
+];
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  vi.mocked(api.listAccounts).mockResolvedValue({ accounts });
+  vi.mocked(api.listGroups).mockResolvedValue({ groups });
+  vi.mocked(api.listCategories).mockResolvedValue({ categories });
+  vi.mocked(api.listTransactions).mockResolvedValue({ transactions });
+  vi.mocked(api.createTransaction).mockResolvedValue({ transaction: {} as Transaction });
+  vi.mocked(api.patchTransaction).mockResolvedValue({ transaction: {} as Transaction });
+  vi.mocked(api.deleteTransaction).mockResolvedValue(undefined);
+});
+
+describe('RegisterView — rendu et filtres toolbar (AC-2)', () => {
+  it('affiche uniquement les transactions du compte, avec Débit/Crédit (AC-3 rendu)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const firstRow = wrapper.findAll('table.register tbody tr')[0]; // t1
+    expect(firstRow.text()).toContain('25,00 €'); // colonne Débit = valeur absolue
+    expect(firstRow.text()).not.toContain('-25,00');
+    expect(wrapper.text()).toContain('50,00 €');
+    expect(wrapper.text()).toContain('→ Épargne'); // cellule transfert (AC-4.1)
+  });
+
+  it('la recherche filtre sur bénéficiaire et note (AC-2.1)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.find('input[type="search"]').setValue('Carrefour');
+    await flushPromises();
+    expect(wrapper.findAll('table.register tbody tr')).toHaveLength(1);
+    await wrapper.find('input[type="search"]').setValue('saisie-inexistante');
+    await flushPromises();
+    expect(wrapper.findAll('table.register tbody tr')).toHaveLength(0);
+    expect(wrapper.text()).toContain('Aucune');
+  });
+
+  it('le filtre de dates restreint aux mois choisis (AC-2.2) et le pied de page reste global (AC-2.3)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const select = wrapper.find('select[aria-label="Filtrer par date"]');
+    await select.setValue('last');
+    await flushPromises();
+    expect(wrapper.findAll('table.register tbody tr')).toHaveLength(1); // t3 (mois dernier)
+    // Pied de page inchangé par le filtre : t1 (-2500 réglé) + t2 (transfert sortant -5000 réglé) = -7500 ; t3 (+1000 non réglée).
+    expect(wrapper.find('.footer-figures').text()).toContain('-75,00 €');
+    expect(wrapper.find('.footer-figures').text()).toContain('10,00 €');
+  });
+});
+
+describe('RegisterView — édition en place (AC-3.3)', () => {
+  it('click → input, blur valide : patchTransaction reçoit le bénéficiaire', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr')[0]; // t1 (date la plus récente)
+    await row.findAll('td.editable')[1].trigger('click'); // cellule Bénéficiaire
+    const input = row.find('input[aria-label="Bénéficiaire"]');
+    expect(input.exists()).toBe(true);
+    await input.setValue('Nouveau bénéficiaire');
+    await input.trigger('blur');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t1', { payee: 'Nouveau bénéficiaire' });
+    expect(row.find('input[aria-label="Bénéficiaire"]').exists()).toBe(false); // éditeur refermé
+  });
+
+  it('montant : grandeur positive envoyée (le backend applique le signe)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr')[0];
+    await row.findAll('td.editable')[4].trigger('click'); // cellule Débit
+    const input = row.find('input[aria-label="Montant (€)"]');
+    await input.setValue('42,50');
+    await input.trigger('blur');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t1', { amount_mins: 4250 });
+  });
+
+  it('montant invalide : message d\'erreur, l\'éditeur reste ouvert (AC-3.2)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr')[0];
+    await row.findAll('td.editable')[4].trigger('click');
+    const input = row.find('input[aria-label="Montant (€)"]');
+    await input.setValue('abc');
+    await input.trigger('blur');
+    await flushPromises();
+    expect(api.patchTransaction).not.toHaveBeenCalled();
+    expect(wrapper.find('.alert.error').text()).toContain('montant valide');
+    expect(row.find('input[aria-label="Montant (€)"]').exists()).toBe(true);
+  });
+
+  it('changement de type vers transfert : patch atomique avec destination (AC-3.4/AC-4)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr')[0];
+    await row.findAll('td.editable')[2].trigger('click'); // cellule Enveloppe
+    const typeSelect = row.find('select[aria-label="Type"]');
+    await typeSelect.setValue('transfer');
+    await typeSelect.trigger('change');
+    await flushPromises();
+    // Le sélecteur de destination apparaît ; le commit n'a pas eu lieu (pas de changement contextuel).
+    expect(row.find('select[aria-label="Compte destination"]').exists()).toBe(true);
+    expect(api.patchTransaction).not.toHaveBeenCalled();
+    // Avec une destination valide, le patch atomique part.
+    const dest = row.find('select[aria-label="Compte destination"]');
+    await dest.setValue('acc2');
+    await dest.trigger('change');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t1', {
+      type: 'transfer',
+      category_id: null,
+      transfer_account_id: 'acc2',
+    });
+  });
+
+  it('retour à une dépense sans enveloppe (compte du budget) refusé (AC-3.2)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr')[0];
+    await row.findAll('td.editable')[2].trigger('click');
+    const catSel = row.find('select[aria-label="Enveloppe"]');
+    expect(catSel.exists()).toBe(true);
+    await catSel.setValue('');
+    await catSel.trigger('change');
+    await flushPromises();
+    expect(api.patchTransaction).not.toHaveBeenCalled();
+    expect(wrapper.find('.alert.error').text()).toContain('enveloppe');
+  });
+});
+
+describe('RegisterView — suppression confirmée (AC-3.5)', () => {
+  it('corbeille → modale → confirmation : deleteTransaction appelé', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const trash = wrapper.findAll('button.icon-btn')[0];
+    await trash.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.modal h2').text()).toContain('Supprimer cette transaction ?');
+    const confirm = wrapper.findAll('.modal-actions button').find((b) => b.text() === 'Supprimer');
+    expect(confirm).toBeDefined();
+    await (confirm as NonNullable<typeof confirm>).trigger('click');
+    await flushPromises();
+    expect(api.deleteTransaction).toHaveBeenCalledWith('t1');
+    expect(wrapper.find('.modal').exists()).toBe(false);
+  });
+
+  it('Annuler laisse la transaction intacte', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.findAll('button.icon-btn')[0].trigger('click');
+    await flushPromises();
+    const cancel = wrapper.findAll('.modal-actions button').find((b) => b.text() === 'Annuler');
+    await (cancel as NonNullable<typeof cancel>).trigger('click');
+    await flushPromises();
+    expect(api.deleteTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('RegisterView — brouillon de création (AC-3.1)', () => {
+  it('crée une dépense avec enveloppe via la ligne brouillon', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.find('.add-transaction').trigger('click');
+    await flushPromises();
+    const draftRow = wrapper.find('tr.draft-row');
+    expect(draftRow.exists()).toBe(true);
+    await draftRow.find('input[aria-label="Montant (€)"]').setValue('12,34');
+    await draftRow.find('select[aria-label="Enveloppe"]').setValue('cat1');
+    await draftRow.find('button').trigger('click'); // Enregistrer
+    await flushPromises();
+    expect(api.createTransaction).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(api.createTransaction).mock.calls[0]![0];
+    expect(payload).toMatchObject({ account_id: 'acc1', category_id: 'cat1', type: 'expense', amount_mins: 1234 });
+    expect(wrapper.find('tr.draft-row').exists()).toBe(false);
+  });
+
+  it('une dépense sans enveloppe (compte du budget) est refusée côté client (AC-3.2)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.find('.add-transaction').trigger('click');
+    await flushPromises();
+    const draftRow = wrapper.find('tr.draft-row');
+    await draftRow.find('input[aria-label="Montant (€)"]').setValue('5,00');
+    await draftRow.find('button').trigger('click');
+    await flushPromises();
+    expect(api.createTransaction).not.toHaveBeenCalled();
+    expect(wrapper.find('.alert.error').text()).toContain('enveloppe');
+    expect(wrapper.find('tr.draft-row').exists()).toBe(true); // le brouillon reste ouvert
+  });
+
+  it('création d\'un transfert : destination obligatoire et différente (AC-4.1)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.find('.add-transaction').trigger('click');
+    await flushPromises();
+    const draftRow = wrapper.find('tr.draft-row');
+    await draftRow.find('select[aria-label="Type"]').setValue('transfer');
+    await flushPromises();
+    await draftRow.find('input[aria-label="Montant (€)"]').setValue('10,00');
+    await draftRow.find('button').trigger('click');
+    await flushPromises();
+    expect(api.createTransaction).not.toHaveBeenCalled(); // pas de destination → refus
+    expect(wrapper.find('.alert.error').text()).toContain('destination');
+    await draftRow.find('select[aria-label="Compte destination"]').setValue('acc2');
+    await draftRow.find('button').trigger('click');
+    await flushPromises();
+    expect(api.createTransaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.createTransaction).mock.calls[0]![0]).toMatchObject({
+      type: 'transfer',
+      account_id: 'acc1',
+      transfer_account_id: 'acc2',
+      amount_mins: 1000,
+    });
+  });
+});
+
+describe('RegisterView — colonne réglée', () => {
+  it('la bascule cleared appelle patchTransaction', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const checkbox = wrapper.findAll('input[type="checkbox"]')[2]; // t3 non réglée
+    await checkbox.trigger('change');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t3', { cleared: true });
+  });
+});
