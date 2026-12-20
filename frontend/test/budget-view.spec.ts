@@ -1,4 +1,4 @@
-import { vi, beforeEach, describe, it, expect } from 'vitest';
+import { vi, beforeEach, afterEach, describe, it, expect } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import BudgetView from '../src/views/BudgetView.vue';
@@ -195,7 +195,7 @@ describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
 });
 
 describe('BudgetView — navigation glissante et mois ciblé (FR-6)', () => {
-  it('« › » décale la fenêtre d\'un mois', async () => {
+  it('la flèche ▶ de la barre de mois décale la fenêtre d\'un mois', async () => {
     const wrapper = await mountView();
     expect(vi.mocked(api.getBudget).mock.calls.map((c) => c[0])).toContain(CURRENT);
     await wrapper.find('button[aria-label="Mois suivant"]').trigger('click');
@@ -213,6 +213,94 @@ describe('BudgetView — navigation glissante et mois ciblé (FR-6)', () => {
     const focused = wrapper.findAll('th.focused-month');
     expect(focused).toHaveLength(1);
     expect(focused[0]!.text()).toContain(shortMonthLabel(other));
+  });
+});
+
+describe('BudgetView — barre de mois : clic = première colonne, flèches = 1 mois (fix/budget-month-scroll)', () => {
+  const JUNE = '2026-06'; // juin 2026 — horloge fixée pour le déterminisme
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 5, 15));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('cliquer un onglet déjà visible dans la fenêtre le place en première colonne (R1)', async () => {
+    const wrapper = await mountView();
+    expect(wrapper.findAll('.month-label')[0].text()).toBe(shortMonthLabel(JUNE));
+
+    const sept = wrapper.findAll('button.month-tab').find((b) => b.text() === shortMonthLabel('2026-09').split(' ')[0])!;
+    await sept.trigger('click');
+    await flushPromises();
+
+    const labels = wrapper.findAll('.month-label').map((l) => l.text());
+    expect(labels).toHaveLength(13);
+    expect(labels[0]).toBe(shortMonthLabel('2026-09'));
+    expect(labels[12]).toBe(shortMonthLabel('2027-09'));
+    const called = vi.mocked(api.getBudget).mock.calls.map((c) => c[0]);
+    expect(called).toContain('2026-09');
+    expect(called).toContain('2027-09');
+  });
+
+  it('cliquer un onglet hors fenêtre déplace aussi la fenêtre sur ce mois', async () => {
+    const wrapper = await mountView();
+    const jan = wrapper.findAll('button.month-tab').find((b) => b.text() === shortMonthLabel('2026-01').split(' ')[0])!;
+    await jan.trigger('click');
+    await flushPromises();
+    const labels = wrapper.findAll('.month-label').map((l) => l.text());
+    expect(labels[0]).toBe(shortMonthLabel('2026-01'));
+    expect(labels[12]).toBe(shortMonthLabel('2027-01'));
+  });
+
+  it('les flèches ◀ ▶ de la barre de mois glissent d\'un mois, pas d\'un an', async () => {
+    const wrapper = await mountView();
+    expect(wrapper.findAll('.month-label')[0].text()).toBe(shortMonthLabel(JUNE));
+
+    await wrapper.find('button[aria-label="Mois suivant"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('.month-label')[0].text()).toBe(shortMonthLabel('2026-07'));
+
+    await wrapper.find('button[aria-label="Mois précédent"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('.month-label')[0].text()).toBe(shortMonthLabel(JUNE));
+  });
+
+  it('franchir une frontière d\'année met à jour la cellule d\'année et les onglets', async () => {
+    const wrapper = await mountView();
+    expect(wrapper.find('.year-cell').text()).toBe('2026');
+    for (let i = 0; i < 7; i++) {
+      await wrapper.find('button[aria-label="Mois suivant"]').trigger('click');
+      await flushPromises();
+    }
+    expect(wrapper.find('.year-cell').text()).toBe('2027');
+    expect(wrapper.findAll('button.month-tab')).toHaveLength(12);
+    expect(wrapper.findAll('.month-label')[0].text()).toBe(shortMonthLabel('2027-01'));
+  });
+
+  it('la toolbar ne contient plus de boutons ‹ › ; le titre de plage reste', async () => {
+    const wrapper = await mountView();
+    expect(wrapper.find('.month-nav button').exists()).toBe(false);
+    const h1 = wrapper.find('.month-nav h1').text();
+    expect(h1).toContain(shortMonthLabel(JUNE));
+    expect(h1).toContain(shortMonthLabel('2027-06'));
+  });
+
+  it('glisser loin ne vide jamais la grille (mois ciblé replié dans la fenêtre)', async () => {
+    for (let i = 0; i <= 20; i++) {
+      const m = shiftMonth(JUNE, i);
+      monthData[m] = withAllocations(m, { cat1: 100 });
+    }
+    const wrapper = await mountView();
+    expect(wrapper.findAll('.label-link').length).toBeGreaterThan(0);
+
+    for (let i = 0; i < 14; i++) {
+      await wrapper.find('button[aria-label="Mois suivant"]').trigger('click');
+      await flushPromises();
+    }
+    expect(wrapper.findAll('.month-label')[0].text()).toBe(shortMonthLabel(shiftMonth(JUNE, 14)));
+    expect(wrapper.findAll('.label-link').length).toBeGreaterThan(0);
   });
 });
 

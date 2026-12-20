@@ -84,6 +84,9 @@ async function reloadMonth(m: string): Promise<void> {
 
 function slide(delta: number): void {
   windowStart.value = shiftMonth(windowStart.value, delta);
+  // Le mois ciblé doit rester dans la fenêtre : rows est dérivé de budgets[focusedMonth],
+  // sinon la grille se vide dès que focusedMonth quitte la fenêtre.
+  if (!months.value.includes(focusedMonth.value)) focusedMonth.value = windowStart.value;
   void loadWindow();
 }
 
@@ -93,13 +96,9 @@ const yearOfWindow = computed(() => Number(windowStart.value.slice(0, 4)));
 const yearMonths = computed(() =>
   Array.from({ length: 12 }, (_, i) => `${yearOfWindow.value}-${String(i + 1).padStart(2, '0')}`),
 );
-function changeYear(delta: number): void {
-  windowStart.value = `${yearOfWindow.value + delta}-${windowStart.value.slice(5)}`;
-  focusedMonth.value = windowStart.value;
-  void loadWindow();
-}
 function selectMonthTab(m: string): void {
-  if (!months.value.includes(m)) windowStart.value = m;
+  // Le mois cliqué devient toujours la première colonne (fenêtre de 13 mois à partir de lui).
+  windowStart.value = m;
   focusedMonth.value = m;
   void loadWindow();
 }
@@ -387,9 +386,7 @@ onMounted(() => {
   <section class="budget-view">
     <div class="budget-toolbar">
       <div class="month-nav">
-        <button class="secondary" aria-label="Mois précédent" @click="slide(-1)">‹</button>
         <h1>Budget — {{ monthLabel(months[0]!) }} → {{ monthLabel(months[12]!) }}</h1>
-        <button class="secondary" aria-label="Mois suivant" @click="slide(1)">›</button>
       </div>
       <div class="toolbar-controls">
         <input type="search" v-model="search" placeholder="Rechercher…" aria-label="Rechercher une enveloppe" />
@@ -398,7 +395,7 @@ onMounted(() => {
     </div>
 
     <div class="month-tabs" role="tablist" aria-label="Mois de l'année">
-      <button class="year-arrow" aria-label="Année précédente" @click="changeYear(-1)">◀</button>
+      <button class="month-arrow" aria-label="Mois précédent" @click="slide(-1)">◀</button>
       <span class="year-cell">{{ yearOfWindow }}</span>
       <button
         v-for="m in yearMonths"
@@ -408,7 +405,7 @@ onMounted(() => {
         :aria-label="`Cibler ${shortMonthLabel(m)}`"
         @click="selectMonthTab(m)"
       >{{ shortMonthLabel(m).split(' ')[0] }}</button>
-      <button class="year-arrow" aria-label="Année suivante" @click="changeYear(1)">▶</button>
+      <button class="month-arrow" aria-label="Mois suivant" @click="slide(1)">▶</button>
     </div>
 
     <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
@@ -603,8 +600,8 @@ onMounted(() => {
   display: inline-flex; align-items: center; padding: 6px 14px; font-weight: 700;
   background: #24313a; color: #fff; border-radius: 6px 0 0 6px;
 }
-.year-arrow { background: #24313a; color: #cfe0ea; border-radius: 0; padding: 6px 8px; font-size: 0.7rem; }
-.year-arrow:hover { background: #33454f; }
+.month-arrow { background: #24313a; color: #cfe0ea; border-radius: 0; padding: 6px 8px; font-size: 0.7rem; }
+.month-arrow:hover { background: #33454f; }
 .month-tab {
   background: #3c4a54; color: #dce8ef; border-radius: 0; padding: 6px 12px; font-size: 0.85rem;
   text-transform: capitalize;
