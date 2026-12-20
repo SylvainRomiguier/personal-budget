@@ -37,9 +37,16 @@ watch(accountId, () => {
   editing.value = null;
 });
 
+// B1 : un transfert est une ligne unique (compte source + compte destination) ;
+// il appartient aux DEUX registres (AC4.2) — on l'inclut quand le compte courant
+// est l'une ou l'autre des deux parties.
 const accountRows = computed(() =>
   store.transactions
-    .filter((t) => t.account_id === accountId.value)
+    .filter(
+      (t) =>
+        t.account_id === accountId.value ||
+        (t.type === 'transfer' && t.transfer_account_id === accountId.value),
+    )
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
 );
 
@@ -64,6 +71,21 @@ const rows = computed(() => {
       (q === '' || (t.payee ?? '').toLowerCase().includes(q) || (t.note ?? '').toLowerCase().includes(q)),
   );
 });
+
+// B1 : montant affiché selon la perspective du compte courant — un transfert est un
+// DÉBIT vu de la source, un CRÉDIT vu de la destination (la magnitude stockée est
+// toujours positive ; le signe d'affichage dépend du côté où l'on regarde).
+function viewAmount(t: Transaction): number {
+  if (t.type === 'transfer') {
+    return t.account_id === accountId.value ? -t.amount_mins : t.amount_mins;
+  }
+  return t.amount_mins;
+}
+
+/** Compte correspondant à un transfert, du point de vue du compte courant. */
+function counterpartyId(t: Transaction): string | null {
+  return t.account_id === accountId.value ? t.transfer_account_id : t.account_id;
+}
 
 // --- pied de page : toujours sur TOUTES les transactions du compte (AC-2.3) ---
 function contribution(t: Transaction): number {
@@ -434,7 +456,9 @@ onMounted(() => {
               title="Modifier le type / l'enveloppe"
               @click="startEdit(t, 'category')"
             >
-              <template v-if="t.type === 'transfer'">→ {{ accountName(t.transfer_account_id) }}</template>
+              <template v-if="t.type === 'transfer'">
+                {{ t.account_id === accountId ? '→' : '←' }} {{ accountName(counterpartyId(t)) }}
+              </template>
               <template v-else-if="t.type === 'income'">—</template>
               <template v-else>{{ categoryName(t.category_id) }}</template>
             </td>
@@ -447,8 +471,8 @@ onMounted(() => {
             <td v-if="isEditing(t, 'amount')" class="num">
               <input type="text" class="num amount-input" inputmode="decimal" aria-label="Montant (€)" v-model="editText" @keydown.enter="commitAmount" @blur="commitAmount" @keydown.esc="cancelEdit" />
             </td>
-            <td v-else class="num editable" title="Modifier le montant" @click="startEdit(t, 'amount')">{{ t.amount_mins < 0 ? formatMins(-t.amount_mins) : '' }}</td>
-            <td class="num">{{ !isEditing(t, 'amount') && t.amount_mins > 0 ? formatMins(t.amount_mins) : '' }}</td>
+            <td v-else class="num editable" title="Modifier le montant" @click="startEdit(t, 'amount')">{{ viewAmount(t) < 0 ? formatMins(-viewAmount(t)) : '' }}</td>
+            <td class="num">{{ !isEditing(t, 'amount') && viewAmount(t) > 0 ? formatMins(viewAmount(t)) : '' }}</td>
 
             <td class="actions-col">
               <button type="button" class="icon-btn" :aria-label="`Supprimer la transaction ${t.date}`" title="Supprimer la transaction" @click="confirmDelete = t">
@@ -482,7 +506,7 @@ onMounted(() => {
         <h2>Supprimer cette transaction ?</h2>
         <p>
           {{ confirmDelete.date }} — {{ confirmDelete.payee || '(sans bénéficiaire)' }} —
-          {{ formatMins(confirmDelete.amount_mins) }}
+          {{ formatMins(viewAmount(confirmDelete)) }}
         </p>
         <div class="modal-actions">
           <button class="secondary" @click="confirmDelete = null">Annuler</button>
