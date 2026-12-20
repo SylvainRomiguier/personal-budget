@@ -2,6 +2,7 @@
 import { computed, onMounted } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
 import IconAction from '../components/IconAction.vue';
+import AppAlerts from '../components/AppAlerts.vue';
 import { formatMins } from '../utils/money.js';
 import { shiftMonth, monthLabel } from '../utils/dates.js';
 import { accountBalanceMins } from '../utils/balance.js';
@@ -37,8 +38,7 @@ function nextMonth(): void {
       <button class="secondary" aria-label="Mois suivant" @click="nextMonth">›</button>
     </div>
 
-    <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
-    <div v-if="store.info" class="alert info" role="status">{{ store.info }}</div>
+    <AppAlerts />
 
     <div class="kpi-row">
       <div class="kpi kpi--green">

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
 import IconAction from '../components/IconAction.vue';
+import AppAlerts from '../components/AppAlerts.vue';
 import { formatMins } from '../utils/money.js';
 import { currentMonthKey, lastDayOfMonth } from '../utils/dates.js';
 
@@ -57,7 +58,7 @@ async function load(): Promise<void> {
 <template>
   <section>
     <h1>Rapport — dépenses par enveloppe</h1>
-    <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
+    <AppAlerts />
 
     <div class="card">
       <form class="form-row" @submit.prevent="load">
