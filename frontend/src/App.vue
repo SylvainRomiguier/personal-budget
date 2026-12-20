@@ -60,7 +60,8 @@ const mainClass = computed(() => (['register', 'budget'].includes(String(route.n
   --warn-text: #8a5b00;
   --draft-bg: #f2fbf4;
   --cell-hover: #eef4f0;
-  --col-focused-bg: #f3f7fd;
+  /* Colonne du mois ciblé : teinte dérivée de l'accent (lisible dans les deux thèmes). */
+  --col-focused-bg: color-mix(in srgb, var(--blue) 14%, var(--card));
   --zebra: rgb(255 255 255 / 55%);
   /* Chrome sombre (en-têtes du BudgetView, onglets de mois) — tokens dédiés pour le dark mode. */
   --chrome: #24313a;
@@ -105,7 +106,6 @@ const mainClass = computed(() => (['register', 'budget'].includes(String(route.n
   --warn-text: #e6c079;
   --draft-bg: #16301f;
   --cell-hover: #1d2a22;
-  --col-focused-bg: #182130;
   --zebra: rgb(255 255 255 / 4%);
   --chrome: #0b0e13;
   --chrome-2: #161c24;
