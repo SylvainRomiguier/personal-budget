@@ -329,6 +329,11 @@ async function persistMonth(m: string): Promise<void> {
 const carryTarget = ref<string | null>(null);
 const carrySum = ref(0);
 
+/** Libellé de l'action : nomme la SOURCE (mois précédent) puis la destination, sans ambiguïté. */
+function carryLabel(m: string): string {
+  return `Reprendre le budget de ${shortMonthLabel(shiftMonth(m, -1))} dans ${shortMonthLabel(m)}`;
+}
+
 async function carryOver(m: string): Promise<void> {
   const prev = shiftMonth(m, -1);
   let prevBudget = budgets.value[prev];
@@ -430,8 +435,8 @@ onMounted(() => {
               >{{ shortMonthLabel(m) }}</button>
               <button
                 class="icon-btn carry"
-                :aria-label="`Reprendre le budget de ${shortMonthLabel(m)}`"
-                :title="`Reprendre le budget de ${shortMonthLabel(m)}`"
+                :aria-label="carryLabel(m)"
+                :title="carryLabel(m)"
                 @click="carryOver(m)"
               ><IconAction name="carry" /></button>
               <div class="rta" :class="{ negative: rtaOf(m) < 0 }">RTA : {{ formatMins(rtaOf(m)) }}</div>
@@ -443,14 +448,6 @@ onMounted(() => {
               <th class="num">Budgetisé</th>
               <th class="num">Dépenses</th>
               <th class="num">Solde</th>
-            </template>
-          </tr>
-          <tr class="totals-row">
-            <th class="sticky-col"></th>
-            <template v-for="m in months" :key="`t-${m}`">
-              <th class="num">{{ formatMins(budgetedTotalOf(m)) }}</th>
-              <th class="num">{{ formatMins(-spentTotalOf(m)) }}</th>
-              <th class="num">{{ formatMins(balanceTotalOf(m)) }}</th>
             </template>
           </tr>
         </thead>
@@ -563,68 +560,90 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* CR-1 : la vue remplit la hauteur restante ; la grille défile en interne (deux axes). */
-.budget-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* CR-1 : la vue remplit la hauteur restante avec un padding d'air (comme le registre) ;
+   la grille défile en interne (deux axes) : en-tête sticky en haut, TOTAL sticky en bas. */
+.budget-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px 24px; }
 .modal-body { display: flex; flex-direction: column; gap: 12px; }
-.budget-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.budget-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.toolbar-controls { display: flex; align-items: center; gap: 8px; }
+.toolbar-controls input[type="search"] { width: 240px; }
 /* U4 : barre d'onglets de mois (chrome YNAB4) — cellule d'année + 12 onglets, actif bleu. */
-.month-tabs { display: flex; align-items: stretch; gap: 2px; margin-bottom: 12px; overflow-x: auto; }
+.month-tabs { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; }
 .year-cell {
   display: inline-flex; align-items: center; padding: 6px 14px; font-weight: 700;
   background: var(--chrome); color: var(--on-band); border-radius: 6px 0 0 6px;
 }
 .month-arrow { background: var(--chrome); color: var(--chrome-muted); border-radius: 0; padding: 6px 8px; font-size: 0.7rem; }
 .month-arrow:hover { background: var(--chrome-2); }
+.month-arrow:last-child { border-radius: 0 6px 6px 0; }
 .month-tab {
   background: var(--chrome-3); color: var(--chrome-text); border-radius: 0; padding: 6px 12px; font-size: 0.85rem;
   text-transform: capitalize;
 }
 .month-tab:hover { background: var(--chrome-4); }
 .month-tab.active { background: var(--blue); color: var(--on-band); font-weight: 700; }
-.toolbar-controls { display: flex; align-items: center; gap: 8px; }
-.toolbar-controls input[type="search"] { width: 220px; }
-.grid-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
-/* CR-1 : Solde (et Dépenses) sur une seule ligne — montant + symbole € sans retour à la ligne. */
+/* flex: 0 1 auto : la carte suit la hauteur du tableau (pas de grand vide blanc),
+   mais se contracte et fait défiler en interne quand le tableau dépasse le viewport. */
+.grid-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+/* Feuille de calcul lisible : borders separados (sticky fiable), colonnes à largeur minimale. */
+.ynab-grid { width: auto; min-width: 100%; border-collapse: separate; border-spacing: 0; }
 .ynab-grid td.num,
-.ynab-grid th.num { white-space: nowrap; }
-.ynab-grid { width: auto; min-width: 100%; }
+.ynab-grid th.num { white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 92px; }
 .ynab-grid th.sticky-col,
 .ynab-grid td.sticky-col {
   position: sticky; left: 0; background: var(--card); z-index: 2;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--border); min-width: 200px;
+  /* Cue de défilement horizontal : ombre portée du bord droit de la colonne figée. */
+  box-shadow: 6px 0 8px -6px rgb(0 0 0 / 0.25);
 }
-/* CR-5 : mois ciblé = contour bleu + teinte pâle de la colonne (design de référence). */
-.ynab-grid th.focused-month { background: var(--blue-tint); color: var(--blue); text-transform: none; outline: 2px solid var(--blue); outline-offset: -2px; }
-.ynab-grid .focused-col { background: var(--col-focused-bg); }
 .ynab-grid thead th { vertical-align: top; }
-.ynab-grid thead input.num { width: 90px; }
-.month-label { background: transparent; color: inherit; padding: 0; font-weight: 700; text-transform: none; }
-.month-label.focused-month { color: var(--blue); }
-.carry { margin-left: 6px; }
-/* CR-2 FR-13 : passe design « feuille de calcul » */
-.ynab-grid td.num,
-.ynab-grid th.num { font-variant-numeric: tabular-nums; }
-.ynab-grid tbody tr td:nth-child(3n+2) { border-left: 1px solid var(--border); }
+/* Lignes de groupe : bandeau discret + libellé en gras pour hiérarchiser. */
 .ynab-grid tr.group-row td,
 .ynab-grid tr.group-row td.sticky-col { background: var(--bg); }
+.ynab-grid tr.group-row .label-link { font-weight: 700; }
+/* Mois ciblé : teinte de colonne continue (y compris lignes de groupe), hover par-dessus. */
+.ynab-grid tbody tr td.focused-col { background: var(--col-focused-bg); }
 .ynab-grid tbody tr:not(.group-row):hover td,
 .ynab-grid tbody tr:not(.group-row):hover td.sticky-col { background: var(--cell-hover); }
-.ynab-grid td.num input.num { border-color: transparent; background: transparent; width: 100%; }
-.ynab-grid td.num input.num:hover { border-color: var(--border); }
-.ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; }
-.ynab-grid thead tr:first-child th { position: sticky; top: 0; z-index: 3; background: var(--chrome); color: var(--on-band); }
-.ynab-grid thead tr:first-child th .month-label { color: var(--on-band); }
-.ynab-grid thead tr:first-child th .rta { color: var(--chrome-muted); }
-.ynab-grid thead tr:first-child th.focused-month { background: var(--blue-tint); }
+/* Séparateurs verticaux entre groupes de mois (corps + sous-en-tête). */
+.ynab-grid tbody tr td:nth-child(3n+2) { border-left: 1px solid var(--border); }
+.ynab-grid thead tr:nth-child(2) th:nth-child(3n+2) { border-left: 1px solid var(--border); }
+/* En-tête de mois : chrome sombre, texte piloté par --head-fg/--head-sub (hérité par les
+   enfants) ; le mois ciblé inverse en teinte bleue lisible dans les deux thèmes. */
+.ynab-grid thead tr:first-child th {
+  position: sticky; top: 0; z-index: 3; background: var(--chrome); color: var(--on-band);
+  --head-fg: var(--on-band); --head-sub: var(--chrome-muted);
+}
+.ynab-grid thead tr:first-child th.focused-month {
+  background: var(--blue-tint); color: var(--head-fg);
+  --head-fg: var(--blue); --head-sub: var(--blue);
+  outline: 2px solid var(--blue); outline-offset: -2px;
+}
+/* Le coin figé (ENVELOPPES) doit passer AU-DESSUS des en-têtes de mois défilés :
+   même z-index que la première ligne = ordre du document perdant, d'où z-index supérieur. */
+.ynab-grid thead tr:first-child th.sticky-col { z-index: 4; }
+.ynab-grid thead tr:first-child th .month-label { color: var(--head-fg); }
+.ynab-grid thead tr:first-child th .rta { color: var(--head-sub); }
+.ynab-grid thead tr:first-child th .rta.negative { color: var(--danger); }
+.ynab-grid thead tr:first-child th .carry { color: var(--head-sub); }
+.ynab-grid thead tr:first-child th:not(.sticky-col) { border-left: 1px solid color-mix(in srgb, var(--head-fg) 22%, transparent); }
+/* Sous-en-tête (Budgetisé/Dépenses/Solde) : bandeau calme, jamais plus bruyant que les données. */
+.ynab-grid thead tr:nth-child(2) th { background: var(--bg); color: var(--muted); font-size: 0.72rem; letter-spacing: 0.03em; }
+.month-label { background: transparent; color: inherit; padding: 0; font-weight: 700; text-transform: none; }
+.carry { margin-left: 6px; }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .rta.negative { color: var(--danger); font-weight: 700; }
-.focused-month .rta { color: var(--blue); }
-.focused-month .rta.negative { color: var(--danger); }
-/* CR-5 FR-16 : pastilles de solde, zéros atténués, ligne TOTAL, chevron, labels cliquables. */
+/* Saisie des montants : cellule transparente au repos, bordure au survol, anneau au focus. */
+.ynab-grid td.num input.num { width: 100%; padding: 4px 6px; border-color: transparent; background: transparent; }
+.ynab-grid td.num input.num:hover { border-color: var(--border); background: var(--card); }
+.ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+/* CR-5 FR-16 : pastilles de solde (toujours visibles, même en colonne ciblée), zéros atténués. */
 .ynab-grid td.num.zero { color: var(--muted); }
-.ynab-grid td.num.pill-pos { background: var(--green-tint); color: var(--green); }
-.ynab-grid td.num.pill-neg { background: var(--danger-bg); color: var(--danger); }
-tfoot .totals-row th { border-top: 2px solid var(--border); background: var(--bg); }
+.ynab-grid tbody tr td.num.pill-pos { background: var(--green-tint); color: var(--green); }
+.ynab-grid tbody tr td.num.pill-neg { background: var(--danger-bg); color: var(--danger); }
+/* Pied de grille : ligne TOTAL sticky en bas du conteneur de scroll. */
+.ynab-grid tfoot th { position: sticky; bottom: 0; z-index: 4; background: var(--bg); border-top: 2px solid var(--border); }
+.ynab-grid tfoot th.sticky-col { z-index: 5; background: var(--bg); }
 .chevron-btn svg { transition: transform 0.12s ease; }
 .chevron-btn.collapsed svg { transform: rotate(-90deg); }
 .label-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; text-align: left; }
