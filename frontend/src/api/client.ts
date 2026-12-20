@@ -20,9 +20,14 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  // B2 : ne déclarer Content-Type: application/json QUE s'il y a un corps.
+  // Sans ce garde, Fastify rejette les DELETE/GET sans corps avec
+  // « Body cannot be empty when content-type is set to 'application/json' ».
+  const headers = new Headers(init?.headers);
+  if (init?.body !== undefined) headers.set('Content-Type', 'application/json');
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
     ...init,
+    headers,
   });
   if (res.status === 204) return undefined as T;
   let data: unknown = {};

@@ -9,8 +9,10 @@ import RegisterView from '../src/views/RegisterView.vue';
 import { currentMonthKey, shiftMonth } from '../src/utils/dates.js';
 import type { Transaction } from '../src/api/types.js';
 
+// B1 : le registre testé bascule entre comptes via des params mutables.
+const routeParams = vi.hoisted(() => ({ id: 'acc1' }));
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: 'acc1' } }),
+  useRoute: () => ({ params: routeParams }),
 }));
 
 vi.mock('../src/api/client.js', () => ({
@@ -51,6 +53,7 @@ const transactions: Transaction[] = [
 
 beforeEach(() => {
   setActivePinia(createPinia());
+  routeParams.id = 'acc1';
   vi.mocked(api.listAccounts).mockResolvedValue({ accounts });
   vi.mocked(api.listGroups).mockResolvedValue({ groups });
   vi.mocked(api.listCategories).mockResolvedValue({ categories });
@@ -270,5 +273,35 @@ describe('RegisterView — colonne réglée', () => {
     await checkbox.trigger('change');
     await flushPromises();
     expect(api.patchTransaction).toHaveBeenCalledWith('t3', { cleared: true });
+  });
+});
+
+describe('RegisterView — transferts visibles des deux comptes (B1)', () => {
+  it('registre source : le transfert s\'affiche en DÉBIT (AC-B1.1)', async () => {
+    const wrapper = mount(RegisterView); // acc1 = source du transfert t2
+    await flushPromises();
+    const row = wrapper
+      .findAll('table.register tbody tr')
+      .find((r) => r.text().includes('→ Épargne'));
+    expect(row).toBeDefined();
+    const cells = row!.findAll('td.num');
+    expect(cells[0]!.text()).toContain('50,00 €'); // colonne Débit
+    expect(cells[1]!.text()).toBe(''); // pas de Crédit
+  });
+
+  it('registre destination : le transfert s\'affiche en CRÉDIT, pied de page correct (AC-B1.1/B1.2)', async () => {
+    routeParams.id = 'acc2';
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const rows = wrapper.findAll('table.register tbody tr');
+    expect(rows).toHaveLength(2); // t4 (dépense acc2) + t2 (transfert entrant)
+    const row = rows.find((r) => r.text().includes('← Courant'));
+    expect(row).toBeDefined();
+    const cells = row!.findAll('td.num');
+    expect(cells[0]!.text()).toBe(''); // pas de Débit
+    expect(cells[1]!.text()).toContain('50,00 €'); // colonne Crédit
+    // Pied de page : +5000 (transfert entrant réglé) − 500 (dépense réglée) = 4500,
+    // aucune double lecture de la ligne unique de transfert.
+    expect(wrapper.find('.footer-figures').text()).toContain('45,00 €');
   });
 });
