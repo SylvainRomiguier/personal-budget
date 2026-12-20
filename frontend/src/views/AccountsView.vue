@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
 import IconAction from '../components/IconAction.vue';
+import AppAlerts from '../components/AppAlerts.vue';
 import { formatMins, parseAmountInput } from '../utils/money.js';
 
 const store = useBudgetStore();
@@ -128,8 +129,7 @@ async function confirmRenameGroup(id: string): Promise<void> {
 <template>
   <section>
     <h1>Comptes &amp; enveloppes</h1>
-    <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
-    <div v-if="store.info" class="alert info" role="status">{{ store.info }}</div>
+    <AppAlerts />
 
     <div class="card card--teal">
       <div class="section-head">

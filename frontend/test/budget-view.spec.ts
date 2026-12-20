@@ -390,7 +390,7 @@ describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajo
     await wrapper.findAll('button').find((b) => b.text() === '+ Ajouter une enveloppe')!.trigger('click');
     expect(wrapper.find('.modal-backdrop').exists()).toBe(true);
     await wrapper.find('#add-cat-name').setValue('Courses');
-    await wrapper.find('form.modal button[type="submit"]').trigger('submit');
+    await wrapper.find('form.modal-body button[type="submit"]').trigger('submit');
     await flushPromises();
     expect(api.createCategory).toHaveBeenCalledWith({ group_id: 'grp1', name: 'Courses' });
     expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
@@ -408,7 +408,7 @@ describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajo
     vi.mocked(api.listGroups).mockResolvedValue({
       groups: [...groups, { id: 'grp2', name: 'Transport', position: 1, deleted_at: null }],
     });
-    await wrapper.find('form.modal button[type="submit"]').trigger('submit');
+    await wrapper.find('form.modal-body button[type="submit"]').trigger('submit');
     await flushPromises();
     expect(api.createGroup).toHaveBeenCalledWith('Transport');
     expect(api.createCategory).toHaveBeenCalledWith({ group_id: 'grp2', name: 'Essence' });

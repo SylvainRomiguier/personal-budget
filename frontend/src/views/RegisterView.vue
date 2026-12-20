@@ -1,10 +1,9 @@
 <script setup lang="ts">
 /**
- * Registre YNAB4 (/compte/:id) — SPEC.md C2/C3/C4 :
- * barre d'outils recherche + filtre de dates (client-side), édition en place cellule
- * par cellule (Entrée/blur valide, Échap annule), ligne brouillon « + Ajouter une
- * transaction » (dépense/revenu/transfert), suppression avec confirmation, colonne
- * réglée, pied de page « Solde réglé + Non réglées = Solde travail » + réconciliation.
+ * Registre (/compte/:id) — SPEC.md UX : grille pleine largeur (canvas), colonne « Montant »
+ * fusionnée signée, en-tête sticky + colonnes R/Date figées (C2), contrôles de colonnes
+ * (visibilité, densité, redimensionnement persistés — C3), barre d'outils recherche + dates,
+ * édition en place cellule par cellule, ligne brouillon, suppression confirmée, réconciliation.
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -13,9 +12,12 @@ import { accountBalanceMins } from '../utils/balance.js';
 import { formatMins, parseAmountInput } from '../utils/money.js';
 import { currentDateKey, currentMonthKey, shiftMonth } from '../utils/dates.js';
 import IconAction from '../components/IconAction.vue';
+import AppModal from '../components/AppModal.vue';
+import AppAlerts from '../components/AppAlerts.vue';
 import type { Transaction, TransactionType } from '../api/types.js';
 
 type EditField = 'date' | 'payee' | 'note' | 'amount' | 'category';
+type ResizableCol = 'payee' | 'category' | 'note' | 'amount';
 type DatePreset = 'all' | 'this' | 'last' | 'year';
 
 const route = useRoute();
@@ -29,17 +31,103 @@ const workingBalance = computed(() => (account.value ? accountBalanceMins(accoun
 const search = ref('');
 const datePreset = ref<DatePreset>('all');
 
-// AC-2.4 : les filtres se réinitialisent au changement de compte.
+// --- SPEC C3 : contrôles de colonnes persistés (localStorage, clés préfixées pb.) ---
+const colWidths = ref<Partial<Record<ResizableCol, number>>>({});
+const visibleCols = ref({ category: true, note: true });
+const denseMode = ref(false);
+const colsOpen = ref(false);
+
+const WIDTH_KEY = (id: string): string => `pb.register.cols.${id}`;
+const VIS_KEY = 'pb.register.cols.visible';
+const DENSITY_KEY = 'pb.register.density';
+
+function loadPrefs(): void {
+  try {
+    colWidths.value = JSON.parse(localStorage.getItem(WIDTH_KEY(accountId.value)) ?? '{}') as Partial<Record<ResizableCol, number>>;
+  } catch {
+    colWidths.value = {};
+  }
+  try {
+    const v = JSON.parse(localStorage.getItem(VIS_KEY) ?? 'null') as { category?: boolean; note?: boolean } | null;
+    if (v && typeof v === 'object') visibleCols.value = { category: v.category !== false, note: v.note !== false };
+  } catch {
+    /* conserve les défauts */
+  }
+  try {
+    denseMode.value = localStorage.getItem(DENSITY_KEY) === '1';
+  } catch {
+    /* conserve le défaut */
+  }
+}
+
+// AC-2.4 : les filtres se réinitialisent au changement de compte ; les préférences de colonnes
+// sont rechargées pour le compte visité.
 watch(accountId, () => {
   search.value = '';
   datePreset.value = 'all';
   draft.value = null;
   editing.value = null;
+  loadPrefs();
 });
 
-// B1 : un transfert est une ligne unique (compte source + compte destination) ;
-// il appartient aux DEUX registres (AC4.2) — on l'inclut quand le compte courant
-// est l'une ou l'autre des deux parties.
+watch(colWidths, (v) => {
+  try {
+    localStorage.setItem(WIDTH_KEY(accountId.value), JSON.stringify(v));
+  } catch {
+    /* stockage indisponible */
+  }
+}, { deep: true });
+watch(visibleCols, (v) => {
+  try {
+    localStorage.setItem(VIS_KEY, JSON.stringify(v));
+  } catch {
+    /* stockage indisponible */
+  }
+}, { deep: true });
+watch(denseMode, (v) => {
+  try {
+    localStorage.setItem(DENSITY_KEY, v ? '1' : '0');
+  } catch {
+    /* stockage indisponible */
+  }
+});
+
+const hasCustomWidths = computed(() => Object.keys(colWidths.value).length > 0);
+
+function widthStyle(col: ResizableCol): Record<string, string> | undefined {
+  const w = colWidths.value[col];
+  return w ? { width: `${w}px` } : undefined;
+}
+
+/** SPEC C3 AC3.1 : poignée de redimensionnement (drag = largeur, double-clic = reset de la colonne). */
+function startResize(col: ResizableCol, e: MouseEvent): void {
+  e.preventDefault();
+  const th = (e.target as HTMLElement).closest('th');
+  const startW = th?.getBoundingClientRect().width ?? 120;
+  const startX = e.clientX;
+  const move = (ev: MouseEvent): void => {
+    colWidths.value = { ...colWidths.value, [col]: Math.max(60, Math.round(startW + ev.clientX - startX)) };
+  };
+  const up = (): void => {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+}
+
+function resetCol(col: ResizableCol): void {
+  const rest: Partial<Record<ResizableCol, number>> = { ...colWidths.value };
+  delete rest[col];
+  colWidths.value = rest;
+}
+
+function resetWidths(): void {
+  colWidths.value = {};
+}
+
+// B1 (PR #6) : un transfert est une ligne unique ; il appartient aux DEUX registres —
+// on l'inclut quand le compte courant en est l'une ou l'autre des parties.
 const accountRows = computed(() =>
   store.transactions
     .filter(
@@ -49,6 +137,20 @@ const accountRows = computed(() =>
     )
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
 );
+
+// B1 : montant affiché selon la perspective du compte courant — un transfert est un
+// DÉBIT vu de la source, un CRÉDIT vu de la destination (magnitude stockée positive).
+function viewAmount(t: Transaction): number {
+  if (t.type === 'transfer') {
+    return t.account_id === accountId.value ? -t.amount_mins : t.amount_mins;
+  }
+  return t.amount_mins;
+}
+
+/** Compte correspondant à un transfert, du point de vue du compte courant. */
+function counterpartyId(t: Transaction): string | null {
+  return t.account_id === accountId.value ? t.transfer_account_id : t.account_id;
+}
 
 function inDatePreset(date: string): boolean {
   switch (datePreset.value) {
@@ -71,21 +173,6 @@ const rows = computed(() => {
       (q === '' || (t.payee ?? '').toLowerCase().includes(q) || (t.note ?? '').toLowerCase().includes(q)),
   );
 });
-
-// B1 : montant affiché selon la perspective du compte courant — un transfert est un
-// DÉBIT vu de la source, un CRÉDIT vu de la destination (la magnitude stockée est
-// toujours positive ; le signe d'affichage dépend du côté où l'on regarde).
-function viewAmount(t: Transaction): number {
-  if (t.type === 'transfer') {
-    return t.account_id === accountId.value ? -t.amount_mins : t.amount_mins;
-  }
-  return t.amount_mins;
-}
-
-/** Compte correspondant à un transfert, du point de vue du compte courant. */
-function counterpartyId(t: Transaction): string | null {
-  return t.account_id === accountId.value ? t.transfer_account_id : t.account_id;
-}
 
 // --- pied de page : toujours sur TOUTES les transactions du compte (AC-2.3) ---
 function contribution(t: Transaction): number {
@@ -129,6 +216,15 @@ function amountToInput(mins: number): string {
   const whole = Math.floor(abs / 100);
   const cents = abs % 100;
   return cents === 0 ? String(whole) : `${whole},${String(cents).padStart(2, '0')}`;
+}
+
+/** Clic sur une cellule non éditée : ouvre l'éditeur ; clic pendant l'édition : ignoré. */
+function onCategoryCellClick(t: Transaction): void {
+  if (!isEditing(t, 'category')) startEdit(t, 'category');
+}
+
+function onNoteCellClick(t: Transaction): void {
+  if (!isEditing(t, 'note')) startEdit(t, 'note');
 }
 
 function startEdit(t: Transaction, field: EditField): void {
@@ -324,6 +420,8 @@ async function toggleCleared(t: Transaction): Promise<void> {
   }
 }
 
+loadPrefs();
+
 onMounted(() => {
   void store.init();
 });
@@ -336,11 +434,10 @@ onMounted(() => {
       <span class="badge">Solde travail : {{ formatMins(workingBalance) }}</span>
     </div>
 
-    <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
-    <div v-if="store.info" class="alert info" role="status">{{ store.info }}</div>
+    <AppAlerts />
 
     <div class="card register-card">
-      <!-- AC-2 : barre d'outils recherche + filtre de dates -->
+      <!-- AC-2 : barre d'outils recherche + filtre de dates + contrôles de colonnes (C3) -->
       <div class="register-toolbar">
         <input
           type="search"
@@ -355,134 +452,177 @@ onMounted(() => {
           <option value="last">Le mois dernier</option>
           <option value="year">Cette année</option>
         </select>
+        <div class="toolbar-spacer" />
+        <div class="cols-menu">
+          <button type="button" class="secondary" :aria-expanded="colsOpen" aria-haspopup="true" @click="colsOpen = !colsOpen">
+            Colonnes
+          </button>
+          <template v-if="colsOpen">
+            <div class="menu-scrim" @click="colsOpen = false" />
+            <div class="cols-pop">
+              <label class="check"><input type="checkbox" v-model="visibleCols.category" /> Enveloppe</label>
+              <label class="check"><input type="checkbox" v-model="visibleCols.note" /> Note</label>
+              <button type="button" class="secondary" :disabled="!hasCustomWidths" @click="resetWidths">
+                Réinitialiser les largeurs
+              </button>
+            </div>
+          </template>
+        </div>
+        <button
+          type="button"
+          class="secondary"
+          :aria-pressed="denseMode"
+          title="Densité des lignes (compact / normal)"
+          @click="denseMode = !denseMode"
+        >
+          Densité
+        </button>
       </div>
 
-      <table class="register">
-        <thead>
-          <tr>
-            <th class="cleared-col" title="Réglée">R</th>
-            <th>Date</th>
-            <th>Bénéficiaire</th>
-            <th>Enveloppe</th>
-            <th>Note</th>
-            <th class="num">Débit</th>
-            <th class="num">Crédit</th>
-            <th class="actions-col" title="Actions"></th>
-          </tr>
-        </thead>
-        <tbody>
-          <!-- AC-3.1 : ligne brouillon en tête de liste -->
-          <tr v-if="draft" class="draft-row">
-            <td class="cleared-col"></td>
-            <td class="nowrap">
-              <input type="date" aria-label="Date" v-model="draft.date" />
-            </td>
-            <td>
-              <input type="text" aria-label="Bénéficiaire" placeholder="Bénéficiaire" v-model="draft.payee" />
-            </td>
-            <td class="cell-editor">
-              <select aria-label="Type" :value="draft.type" @change="onDraftTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
-                <option value="expense">Dépense</option>
-                <option value="income">Revenu</option>
-                <option value="transfer">Transfert</option>
-              </select>
-              <select v-if="draft.type === 'expense'" aria-label="Enveloppe" v-model="draft.categoryId">
-                <option value="">— enveloppe —</option>
-                <optgroup v-for="g in store.groups" :key="g.id" :label="g.name">
-                  <option v-for="c in store.categories.filter((x) => x.group_id === g.id && !x.deleted_at)" :key="c.id" :value="c.id">{{ c.name }}</option>
-                </optgroup>
-              </select>
-              <select v-else-if="draft.type === 'transfer'" aria-label="Compte destination" v-model="draft.transferAccountId">
-                <option value="">— destination —</option>
-                <option v-for="a in store.openAccounts.filter((x) => x.id !== accountId)" :key="a.id" :value="a.id">{{ a.name }}</option>
-              </select>
-              <span v-else class="muted">Pas d'enveloppe</span>
-            </td>
-            <td>
-              <input type="text" aria-label="Note" placeholder="Note" v-model="draft.note" />
-            </td>
-            <td class="num">
-              <input type="text" class="num amount-input" inputmode="decimal" aria-label="Montant (€)" placeholder="0,00" v-model="draft.amountText" @keydown.enter="saveDraft" />
-            </td>
-            <td></td>
-            <td class="actions-col">
-              <button type="button" @click="saveDraft">Enregistrer</button>
-              <button type="button" class="secondary" @click="draft = null">Annuler</button>
-            </td>
-          </tr>
+      <!-- AC1.4 : conteneur de scroll accessible au clavier -->
+      <div class="register-scroll" tabindex="0" role="region" aria-label="Transactions du compte">
+        <table class="register" :class="{ dense: denseMode }">
+          <thead>
+            <tr>
+              <th class="cleared-col" title="Réglée">R</th>
+              <th class="date-col">Date</th>
+              <th :style="widthStyle('payee')">
+                Bénéficiaire<span class="col-resizer" @mousedown="startResize('payee', $event)" @dblclick="resetCol('payee')" />
+              </th>
+              <th v-if="visibleCols.category" :style="widthStyle('category')">
+                Enveloppe<span class="col-resizer" @mousedown="startResize('category', $event)" @dblclick="resetCol('category')" />
+              </th>
+              <th v-if="visibleCols.note" :style="widthStyle('note')">
+                Note<span class="col-resizer" @mousedown="startResize('note', $event)" @dblclick="resetCol('note')" />
+              </th>
+              <th class="num" :style="widthStyle('amount')">
+                Montant<span class="col-resizer" @mousedown="startResize('amount', $event)" @dblclick="resetCol('amount')" />
+              </th>
+              <th class="actions-col" title="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            <!-- AC-3.1 : ligne brouillon en tête de liste -->
+            <tr v-if="draft" class="draft-row">
+              <td class="cleared-col" />
+              <td class="date-col nowrap">
+                <input type="date" aria-label="Date" v-model="draft.date" />
+              </td>
+              <td>
+                <input type="text" aria-label="Bénéficiaire" placeholder="Bénéficiaire" v-model="draft.payee" />
+              </td>
+              <td v-if="visibleCols.category" class="cell-editor">
+                <select aria-label="Type" :value="draft.type" @change="onDraftTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
+                  <option value="expense">Dépense</option>
+                  <option value="income">Revenu</option>
+                  <option value="transfer">Transfert</option>
+                </select>
+                <select v-if="draft.type === 'expense'" aria-label="Enveloppe" v-model="draft.categoryId">
+                  <option value="">— enveloppe —</option>
+                  <optgroup v-for="g in store.groups" :key="g.id" :label="g.name">
+                    <option v-for="c in store.categories.filter((x) => x.group_id === g.id && !x.deleted_at)" :key="c.id" :value="c.id">{{ c.name }}</option>
+                  </optgroup>
+                </select>
+                <select v-else-if="draft.type === 'transfer'" aria-label="Compte destination" v-model="draft.transferAccountId">
+                  <option value="">— destination —</option>
+                  <option v-for="a in store.openAccounts.filter((x) => x.id !== accountId)" :key="a.id" :value="a.id">{{ a.name }}</option>
+                </select>
+                <span v-else class="muted">Pas d'enveloppe</span>
+              </td>
+              <td v-if="visibleCols.note">
+                <input type="text" aria-label="Note" placeholder="Note" v-model="draft.note" />
+              </td>
+              <td class="num">
+                <input type="text" class="num amount-input" inputmode="decimal" aria-label="Montant (€)" placeholder="0,00" v-model="draft.amountText" @keydown.enter="saveDraft" />
+              </td>
+              <td class="actions-col">
+                <button type="button" @click="saveDraft">Enregistrer</button>
+                <button type="button" class="secondary" @click="draft = null">Annuler</button>
+              </td>
+            </tr>
 
-          <tr v-for="t in rows" :key="t.id" :class="{ uncleared: !t.cleared }">
-            <td class="cleared-col">
-              <input
-                type="checkbox"
-                :checked="t.cleared"
-                :aria-label="`Marquer ${t.date} ${t.payee ?? ''} comme réglée`"
-                @change="toggleCleared(t)"
-              />
-            </td>
-            <!-- AC-3.3 : édition en place cellule par cellule -->
-            <td v-if="isEditing(t, 'date')" class="nowrap">
-              <input type="date" aria-label="Date" v-model="editText" @change="commitText('date')" @keydown.esc="cancelEdit" />
-            </td>
-            <td v-else class="nowrap editable" title="Modifier la date" @click="startEdit(t, 'date')">{{ t.date }}</td>
+            <tr v-for="t in rows" :key="t.id" :class="{ uncleared: !t.cleared }">
+              <td class="cleared-col">
+                <input
+                  type="checkbox"
+                  :checked="t.cleared"
+                  :aria-label="`Marquer ${t.date} ${t.payee ?? ''} comme réglée`"
+                  @change="toggleCleared(t)"
+                />
+              </td>
+              <!-- AC-3.3 : édition en place cellule par cellule -->
+              <td v-if="isEditing(t, 'date')" class="date-col nowrap">
+                <input type="date" aria-label="Date" v-model="editText" @change="commitText('date')" @keydown.esc="cancelEdit" />
+              </td>
+              <td v-else class="date-col nowrap editable" title="Modifier la date" @click="startEdit(t, 'date')">{{ t.date }}</td>
 
-            <td v-if="isEditing(t, 'payee')">
-              <input type="text" aria-label="Bénéficiaire" v-model="editText" @keydown.enter="commitText('payee')" @blur="commitText('payee')" @keydown.esc="cancelEdit" />
-            </td>
-            <td v-else class="editable" title="Modifier le bénéficiaire" @click="startEdit(t, 'payee')">{{ t.payee ?? '' }}</td>
+              <td v-if="isEditing(t, 'payee')">
+                <input type="text" aria-label="Bénéficiaire" v-model="editText" @keydown.enter="commitText('payee')" @blur="commitText('payee')" @keydown.esc="cancelEdit" />
+              </td>
+              <td v-else class="editable" title="Modifier le bénéficiaire" @click="startEdit(t, 'payee')">{{ t.payee ?? '' }}</td>
 
-            <td v-if="isEditing(t, 'category')" class="cell-editor">
-              <select aria-label="Type" :value="editType" @change="onEditTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
-                <option value="expense">Dépense</option>
-                <option value="income">Revenu</option>
-                <option value="transfer">Transfert</option>
-              </select>
-              <select v-if="editType === 'expense'" aria-label="Enveloppe" v-model="editCategory" @change="commitCategory">
-                <option value="">— enveloppe —</option>
-                <optgroup v-for="g in store.groups" :key="g.id" :label="g.name">
-                  <option v-for="c in store.categories.filter((x) => x.group_id === g.id && !x.deleted_at)" :key="c.id" :value="c.id">{{ c.name }}</option>
-                </optgroup>
-              </select>
-              <select v-else-if="editType === 'transfer'" aria-label="Compte destination" v-model="editTransfer" @change="commitCategory">
-                <option value="">— destination —</option>
-                <option v-for="a in store.openAccounts.filter((x) => x.id !== accountId)" :key="a.id" :value="a.id">{{ a.name }}</option>
-              </select>
-              <span v-else class="muted">Pas d'enveloppe</span>
-            </td>
-            <td
-              v-else
-              class="editable"
-              :class="{ 'transfer-cell': t.type === 'transfer' }"
-              title="Modifier le type / l'enveloppe"
-              @click="startEdit(t, 'category')"
-            >
-              <template v-if="t.type === 'transfer'">
-                {{ t.account_id === accountId ? '→' : '←' }} {{ accountName(counterpartyId(t)) }}
-              </template>
-              <template v-else-if="t.type === 'income'">—</template>
-              <template v-else>{{ categoryName(t.category_id) }}</template>
-            </td>
+              <td
+                v-if="visibleCols.category"
+                :class="{ 'cell-editor': isEditing(t, 'category'), editable: !isEditing(t, 'category') }"
+                :title="isEditing(t, 'category') ? undefined : `Modifier le type / l'enveloppe`"
+                @click="onCategoryCellClick(t)"
+              >
+                <template v-if="isEditing(t, 'category')">
+                  <select aria-label="Type" :value="editType" @change="onEditTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
+                    <option value="expense">Dépense</option>
+                    <option value="income">Revenu</option>
+                    <option value="transfer">Transfert</option>
+                  </select>
+                  <select v-if="editType === 'expense'" aria-label="Enveloppe" v-model="editCategory" @change="commitCategory">
+                    <option value="">— enveloppe —</option>
+                    <optgroup v-for="g in store.groups" :key="g.id" :label="g.name">
+                      <option v-for="c in store.categories.filter((x) => x.group_id === g.id && !x.deleted_at)" :key="c.id" :value="c.id">{{ c.name }}</option>
+                    </optgroup>
+                  </select>
+                  <select v-else-if="editType === 'transfer'" aria-label="Compte destination" v-model="editTransfer" @change="commitCategory">
+                    <option value="">— destination —</option>
+                    <option v-for="a in store.openAccounts.filter((x) => x.id !== accountId)" :key="a.id" :value="a.id">{{ a.name }}</option>
+                  </select>
+                  <span v-else class="muted">Pas d'enveloppe</span>
+                </template>
+                <template v-else>
+                  <span :class="{ 'transfer-cell': t.type === 'transfer' }" class="cell-body">
+                    <template v-if="t.type === 'transfer'">
+                      {{ t.account_id === accountId ? '→' : '←' }} {{ accountName(counterpartyId(t)) }}
+                    </template>
+                    <template v-else-if="t.type === 'income'">—</template>
+                    <template v-else>{{ categoryName(t.category_id) }}</template>
+                  </span>
+                </template>
+              </td>
 
-            <td v-if="isEditing(t, 'note')">
-              <input type="text" aria-label="Note" v-model="editText" @keydown.enter="commitText('note')" @blur="commitText('note')" @keydown.esc="cancelEdit" />
-            </td>
-            <td v-else class="editable" title="Modifier la note" @click="startEdit(t, 'note')">{{ t.note ?? '' }}</td>
+              <td v-if="visibleCols.note" :class="{ editable: !isEditing(t, 'note') }" :title="isEditing(t, 'note') ? undefined : 'Modifier la note'" @click="onNoteCellClick(t)">
+                <template v-if="isEditing(t, 'note')">
+                  <input type="text" aria-label="Note" v-model="editText" @keydown.enter="commitText('note')" @blur="commitText('note')" @keydown.esc="cancelEdit" />
+                </template>
+                <template v-else>
+                  <span class="cell-body">{{ t.note ?? '' }}</span>
+                </template>
+              </td>
 
-            <td v-if="isEditing(t, 'amount')" class="num">
-              <input type="text" class="num amount-input" inputmode="decimal" aria-label="Montant (€)" v-model="editText" @keydown.enter="commitAmount" @blur="commitAmount" @keydown.esc="cancelEdit" />
-            </td>
-            <td v-else class="num editable" title="Modifier le montant" @click="startEdit(t, 'amount')">{{ viewAmount(t) < 0 ? formatMins(-viewAmount(t)) : '' }}</td>
-            <td class="num">{{ !isEditing(t, 'amount') && viewAmount(t) > 0 ? formatMins(viewAmount(t)) : '' }}</td>
+              <!-- SPEC C2 AC2.2 : colonne « Montant » fusionnée, signée -->
+              <td v-if="isEditing(t, 'amount')" class="num">
+                <input type="text" class="num amount-input" inputmode="decimal" aria-label="Montant (€)" v-model="editText" @keydown.enter="commitAmount" @blur="commitAmount" @keydown.esc="cancelEdit" />
+              </td>
+              <td v-else class="num editable" title="Modifier le montant" @click="startEdit(t, 'amount')">
+                <span :class="{ negative: viewAmount(t) < 0 }">{{ formatMins(viewAmount(t)) }}</span>
+              </td>
 
-            <td class="actions-col">
-              <button type="button" class="icon-btn" :aria-label="`Supprimer la transaction ${t.date}`" title="Supprimer la transaction" @click="confirmDelete = t">
-                <IconAction name="trash" />
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="rows.length === 0" class="muted empty-note">Aucune transaction{{ search || datePreset !== 'all' ? ' pour ces filtres' : '' }}.</p>
+              <td class="actions-col">
+                <button type="button" class="icon-btn" :aria-label="`Supprimer la transaction ${t.date}`" title="Supprimer la transaction" @click="confirmDelete = t">
+                  <IconAction name="trash" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="rows.length === 0" class="muted empty-note">Aucune transaction{{ search || datePreset !== 'all' ? ' pour ces filtres' : '' }}.</p>
+      </div>
     </div>
 
     <!-- AC-3.1 : bouton bas de page façon YNAB4 -->
@@ -500,62 +640,79 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- AC-3.5 : confirmation de suppression -->
-    <div v-if="confirmDelete" class="modal-backdrop" @click.self="confirmDelete = null">
-      <div class="modal">
-        <h2>Supprimer cette transaction ?</h2>
-        <p>
-          {{ confirmDelete.date }} — {{ confirmDelete.payee || '(sans bénéficiaire)' }} —
-          {{ formatMins(viewAmount(confirmDelete)) }}
-        </p>
-        <div class="modal-actions">
-          <button class="secondary" @click="confirmDelete = null">Annuler</button>
-          <button @click="doDelete">Supprimer</button>
-        </div>
+    <!-- AC-3.5 : confirmation de suppression (modale accessible partagée, C4.3) -->
+    <AppModal v-if="confirmDelete" title="Supprimer cette transaction ?" @close="confirmDelete = null">
+      <p>
+        {{ confirmDelete.date }} — {{ confirmDelete.payee || '(sans bénéficiaire)' }} —
+        {{ formatMins(viewAmount(confirmDelete)) }}
+      </p>
+      <div class="modal-actions">
+        <button class="secondary" @click="confirmDelete = null">Annuler</button>
+        <button @click="doDelete">Supprimer</button>
       </div>
-    </div>
+    </AppModal>
 
-    <div v-if="reconcileOpen" class="modal-backdrop" @click.self="reconcileOpen = false">
-      <div class="modal">
-        <h2>Réconcilier « {{ account.name }} » ?</h2>
-        <p>
-          Marquer toutes les transactions non réglées ({{ formatMins(unclearedSum) }}) comme réglées.
-          Solde réglé après : {{ formatMins(clearedBalance + unclearedSum) }}.
-        </p>
-        <div class="modal-actions">
-          <button class="secondary" @click="reconcileOpen = false">Annuler</button>
-          <button @click="confirmReconcile">Réconcilier</button>
-        </div>
+    <AppModal v-if="reconcileOpen" :title="`Réconcilier « ${account.name} » ?`" @close="reconcileOpen = false">
+      <p>
+        Marquer toutes les transactions non réglées ({{ formatMins(unclearedSum) }}) comme réglées.
+        Solde réglé après : {{ formatMins(clearedBalance + unclearedSum) }}.
+      </p>
+      <div class="modal-actions">
+        <button class="secondary" @click="reconcileOpen = false">Annuler</button>
+        <button @click="confirmReconcile">Réconcilier</button>
       </div>
-    </div>
+    </AppModal>
   </div>
   <div v-else class="card">Compte introuvable.</div>
 </template>
 
 <style scoped>
-.register-view { display: flex; flex-direction: column; gap: 12px; }
-.register-card { padding: 0; overflow: auto; max-height: 60vh; }
+/* SPEC C1/C2 : la vue remplit le canvas ; la grille défile en interne (en-tête sticky). */
+.register-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; }
+.register-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; margin-bottom: 0; }
 .register-toolbar {
   display: flex; gap: 10px; align-items: center; padding: 10px 12px;
   border-bottom: 1px solid var(--border); background: var(--card);
 }
 .register-toolbar .search-input { flex: 1; min-width: 180px; }
+.toolbar-spacer { flex: 1; }
+.cols-menu { position: relative; }
+.menu-scrim { position: fixed; inset: 0; z-index: 10; }
+.cols-pop {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 180px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+  display: flex; flex-direction: column; gap: 6px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+}
+.cols-pop .check { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); }
+.register-scroll { flex: 1; min-height: 0; overflow: auto; }
 .empty-note { padding: 10px 12px; margin: 0; }
-table.register th.cleared-col,
-table.register td.cleared-col { width: 34px; text-align: center; }
-table.register th.actions-col,
-table.register td.actions-col { width: 90px; text-align: right; white-space: nowrap; }
+
+/* SPEC C2 : grille pleine largeur, en-tête sticky, colonnes R/Date figées. */
+table.register { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+table.register th, table.register td { border-bottom: 1px solid var(--border); }
+table.register thead th { position: sticky; top: 0; z-index: 3; background: var(--card); }
+table.register th.cleared-col, table.register td.cleared-col { position: sticky; left: 0; z-index: 2; background: var(--card); width: 34px; text-align: center; }
+table.register th.date-col, table.register td.date-col { position: sticky; left: 34px; z-index: 2; background: var(--card); width: 108px; }
+table.register thead th.cleared-col, table.register thead th.date-col { z-index: 4; }
+table.register tr.draft-row td { background: var(--draft-bg); }
 table.register td.nowrap { white-space: nowrap; }
-table.register tr.uncleared td { background: #fff7f6; }
-table.register tr.draft-row td { background: #f2fbf4; }
 table.register td.editable { cursor: pointer; }
-table.register td.editable:hover { background: rgb(26 111 142 / 8%); }
+table.register td.editable:hover { background: var(--cell-hover); }
+/* Colonnes à texte tronqué avec ellipse (grille type tableur, layout fixed). */
+table.register td.editable { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.register td > .cell-body { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.register thead th { position: sticky; }
+table.register th .col-resizer {
+  position: absolute; top: 0; right: 0; width: 7px; height: 100%; cursor: col-resize;
+}
 table.register td.transfer-cell { color: var(--muted); }
 table.register input.amount-input { width: 90px; text-align: right; }
+table.register td input, table.register td select { max-width: 100%; min-width: 0; }
 table.register td.cell-editor { display: flex; gap: 6px; align-items: center; }
-.register-footer {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-}
+/* SPEC C3 AC3.3 : densité compacte. */
+table.register.dense th, table.register.dense td { padding: 3px 8px; font-size: 0.85rem; }
+
+.register-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .add-transaction { border-radius: 999px; padding: 6px 14px; font-size: 0.85rem; }
 .reconcile-footer {
   display: flex; align-items: center; justify-content: flex-end; gap: 16px; flex-wrap: wrap;

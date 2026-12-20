@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
 import { api } from '../api/client.js';
 import IconAction from '../components/IconAction.vue';
+import AppModal from '../components/AppModal.vue';
+import AppAlerts from '../components/AppAlerts.vue';
 import { formatMins, parseAmountInput, totalAllocated, type Allocations } from '../utils/money.js';
 import { shiftMonth, monthLabel, shortMonthLabel } from '../utils/dates.js';
 import type { MonthBudget } from '../api/types.js';
@@ -189,11 +191,6 @@ const addGroupId = ref('');
 const addNewGroupName = ref('');
 const addCatName = ref('');
 const addError = ref<string | null>(null);
-const addDialogRef = ref<HTMLElement | null>(null);
-
-watch(addOpen, (v) => {
-  if (v) void nextTick(() => addDialogRef.value?.querySelector<HTMLInputElement>('input, select')?.focus());
-});
 
 function openAdd(): void {
   addGroupId.value = store.groups[0]?.id ?? NEW_GROUP;
@@ -331,11 +328,6 @@ async function persistMonth(m: string): Promise<void> {
 
 const carryTarget = ref<string | null>(null);
 const carrySum = ref(0);
-const carryDialogRef = ref<HTMLElement | null>(null);
-
-watch(carryTarget, (v) => {
-  if (v) void nextTick(() => carryDialogRef.value?.querySelector<HTMLButtonElement>('button')?.focus());
-});
 
 async function carryOver(m: string): Promise<void> {
   const prev = shiftMonth(m, -1);
@@ -408,8 +400,7 @@ onMounted(() => {
       <button class="month-arrow" aria-label="Mois suivant" @click="slide(1)">▶</button>
     </div>
 
-    <div v-if="store.error" class="alert error" role="alert">{{ store.error }}</div>
-    <div v-if="store.info" class="alert info" role="status">{{ store.info }}</div>
+    <AppAlerts />
 
     <div class="grid-scroll">
       <table class="ynab-grid">
@@ -532,38 +523,19 @@ onMounted(() => {
       </table>
     </div>
 
-    <div
-      v-if="carryTarget"
-      ref="carryDialogRef"
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Reprendre les allocations du mois précédent"
-      @keydown.esc="cancelCarry"
-    >
-      <div class="modal">
-        <h2>Reprendre les allocations ?</h2>
-        <p>
-          Remplacer les allocations de <strong>{{ shortMonthLabel(carryTarget) }}</strong> par celles de
-          <strong>{{ shortMonthLabel(shiftMonth(carryTarget, -1)) }}</strong> (Σ {{ formatMins(carrySum) }}) ?
-        </p>
-        <div class="modal-actions">
-          <button type="button" @click="confirmCarry">Confirmer</button>
-          <button type="button" class="secondary" @click="cancelCarry">Annuler</button>
-        </div>
+    <AppModal v-if="carryTarget" title="Reprendre les allocations ?" @close="cancelCarry">
+      <p>
+        Remplacer les allocations de <strong>{{ shortMonthLabel(carryTarget) }}</strong> par celles de
+        <strong>{{ shortMonthLabel(shiftMonth(carryTarget, -1)) }}</strong> (Σ {{ formatMins(carrySum) }}) ?
+      </p>
+      <div class="modal-actions">
+        <button type="button" @click="confirmCarry">Confirmer</button>
+        <button type="button" class="secondary" @click="cancelCarry">Annuler</button>
       </div>
-    </div>
+    </AppModal>
 
-    <div
-      v-if="addOpen"
-      ref="addDialogRef"
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Ajouter une enveloppe"
-      @keydown.esc="addOpen = false"
-    >
-      <form class="modal" @submit.prevent="confirmAdd">
+    <AppModal v-if="addOpen" title="Ajouter une enveloppe" @close="addOpen = false">
+      <form class="modal-body" @submit.prevent="confirmAdd">
         <h2>Ajouter une enveloppe</h2>
         <div>
           <label for="add-group">Groupe</label>
@@ -586,28 +558,29 @@ onMounted(() => {
           <button type="button" class="secondary" @click="addOpen = false">Annuler</button>
         </div>
       </form>
-    </div>
+    </AppModal>
   </section>
 </template>
 
 <style scoped>
 /* CR-1 : la vue remplit la hauteur restante ; la grille défile en interne (deux axes). */
 .budget-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.modal-body { display: flex; flex-direction: column; gap: 12px; }
 .budget-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 /* U4 : barre d'onglets de mois (chrome YNAB4) — cellule d'année + 12 onglets, actif bleu. */
 .month-tabs { display: flex; align-items: stretch; gap: 2px; margin-bottom: 12px; overflow-x: auto; }
 .year-cell {
   display: inline-flex; align-items: center; padding: 6px 14px; font-weight: 700;
-  background: #24313a; color: #fff; border-radius: 6px 0 0 6px;
+  background: var(--chrome); color: var(--on-band); border-radius: 6px 0 0 6px;
 }
-.month-arrow { background: #24313a; color: #cfe0ea; border-radius: 0; padding: 6px 8px; font-size: 0.7rem; }
-.month-arrow:hover { background: #33454f; }
+.month-arrow { background: var(--chrome); color: var(--chrome-muted); border-radius: 0; padding: 6px 8px; font-size: 0.7rem; }
+.month-arrow:hover { background: var(--chrome-2); }
 .month-tab {
-  background: #3c4a54; color: #dce8ef; border-radius: 0; padding: 6px 12px; font-size: 0.85rem;
+  background: var(--chrome-3); color: var(--chrome-text); border-radius: 0; padding: 6px 12px; font-size: 0.85rem;
   text-transform: capitalize;
 }
-.month-tab:hover { background: #4a5a66; }
-.month-tab.active { background: var(--blue); color: #fff; font-weight: 700; }
+.month-tab:hover { background: var(--chrome-4); }
+.month-tab.active { background: var(--blue); color: var(--on-band); font-weight: 700; }
 .toolbar-controls { display: flex; align-items: center; gap: 8px; }
 .toolbar-controls input[type="search"] { width: 220px; }
 .grid-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
@@ -621,8 +594,8 @@ onMounted(() => {
   border-right: 1px solid var(--border);
 }
 /* CR-5 : mois ciblé = contour bleu + teinte pâle de la colonne (design de référence). */
-.ynab-grid th.focused-month { background: #eaf1fb; color: var(--blue); text-transform: none; outline: 2px solid var(--blue); outline-offset: -2px; }
-.ynab-grid .focused-col { background: #f3f7fd; }
+.ynab-grid th.focused-month { background: var(--blue-tint); color: var(--blue); text-transform: none; outline: 2px solid var(--blue); outline-offset: -2px; }
+.ynab-grid .focused-col { background: var(--col-focused-bg); }
 .ynab-grid thead th { vertical-align: top; }
 .ynab-grid thead input.num { width: 90px; }
 .month-label { background: transparent; color: inherit; padding: 0; font-weight: 700; text-transform: none; }
@@ -635,15 +608,14 @@ onMounted(() => {
 .ynab-grid tr.group-row td,
 .ynab-grid tr.group-row td.sticky-col { background: var(--bg); }
 .ynab-grid tbody tr:not(.group-row):hover td,
-.ynab-grid tbody tr:not(.group-row):hover td.sticky-col { background: #eef4f0; }
+.ynab-grid tbody tr:not(.group-row):hover td.sticky-col { background: var(--cell-hover); }
 .ynab-grid td.num input.num { border-color: transparent; background: transparent; width: 100%; }
 .ynab-grid td.num input.num:hover { border-color: var(--border); }
 .ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; }
-.ynab-grid thead tr:first-child th { position: sticky; top: 0; z-index: 3; background: #24313a; color: #fff; }
-.ynab-grid thead tr:first-child th .month-label { color: #fff; }
-.ynab-grid thead tr:first-child th .rta { color: #cfe0ea; }
-.ynab-grid thead tr:first-child th.focused-month { background: var(--blue); }
-.ynab-grid thead tr:first-child th.focused-month { background: #eaf1fb; }
+.ynab-grid thead tr:first-child th { position: sticky; top: 0; z-index: 3; background: var(--chrome); color: var(--on-band); }
+.ynab-grid thead tr:first-child th .month-label { color: var(--on-band); }
+.ynab-grid thead tr:first-child th .rta { color: var(--chrome-muted); }
+.ynab-grid thead tr:first-child th.focused-month { background: var(--blue-tint); }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .rta.negative { color: var(--danger); font-weight: 700; }
 .focused-month .rta { color: var(--blue); }
@@ -651,7 +623,7 @@ onMounted(() => {
 /* CR-5 FR-16 : pastilles de solde, zéros atténués, ligne TOTAL, chevron, labels cliquables. */
 .ynab-grid td.num.zero { color: var(--muted); }
 .ynab-grid td.num.pill-pos { background: var(--green-tint); color: var(--green); }
-.ynab-grid td.num.pill-neg { background: #fdecea; color: var(--danger); }
+.ynab-grid td.num.pill-neg { background: var(--danger-bg); color: var(--danger); }
 tfoot .totals-row th { border-top: 2px solid var(--border); background: var(--bg); }
 .chevron-btn svg { transition: transform 0.12s ease; }
 .chevron-btn.collapsed svg { transform: rotate(-90deg); }

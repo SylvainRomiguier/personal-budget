@@ -64,13 +64,15 @@ beforeEach(() => {
 });
 
 describe('RegisterView — rendu et filtres toolbar (AC-2)', () => {
-  it('affiche uniquement les transactions du compte, avec Débit/Crédit (AC-3 rendu)', async () => {
+  it('affiche uniquement les transactions du compte, avec la colonne « Montant » fusionnée signée (SPEC C2)', async () => {
     const wrapper = mount(RegisterView);
     await flushPromises();
-    const firstRow = wrapper.findAll('table.register tbody tr')[0]; // t1
-    expect(firstRow.text()).toContain('25,00 €'); // colonne Débit = valeur absolue
-    expect(firstRow.text()).not.toContain('-25,00');
-    expect(wrapper.text()).toContain('50,00 €');
+    const headers = wrapper.findAll('table.register thead th').map((th) => th.text());
+    expect(headers).toContain('Montant'); // colonne fusionnée (AC2.2)
+    expect(headers.join(' ')).not.toContain('Débit');
+    const firstRow = wrapper.findAll('table.register tbody tr')[0]; // t1 (dépense -2500)
+    expect(firstRow.text()).toContain('-25,00 €'); // montant signé négatif
+    expect(wrapper.text()).toContain('50,00 €'); // transfert positif
     expect(wrapper.text()).toContain('→ Épargne'); // cellule transfert (AC-4.1)
   });
 
@@ -285,8 +287,8 @@ describe('RegisterView — transferts visibles des deux comptes (B1)', () => {
       .find((r) => r.text().includes('→ Épargne'));
     expect(row).toBeDefined();
     const cells = row!.findAll('td.num');
-    expect(cells[0]!.text()).toContain('50,00 €'); // colonne Débit
-    expect(cells[1]!.text()).toBe(''); // pas de Crédit
+    expect(cells).toHaveLength(1); // colonne fusionnée « Montant » signée (SPEC C2)
+    expect(cells[0]!.text()).toContain('-50,00 €'); // transfert = débit vu de la source
   });
 
   it('registre destination : le transfert s\'affiche en CRÉDIT, pied de page correct (AC-B1.1/B1.2)', async () => {
@@ -298,8 +300,9 @@ describe('RegisterView — transferts visibles des deux comptes (B1)', () => {
     const row = rows.find((r) => r.text().includes('← Courant'));
     expect(row).toBeDefined();
     const cells = row!.findAll('td.num');
-    expect(cells[0]!.text()).toBe(''); // pas de Débit
-    expect(cells[1]!.text()).toContain('50,00 €'); // colonne Crédit
+    expect(cells).toHaveLength(1); // colonne fusionnée « Montant » signée (SPEC C2)
+    expect(cells[0]!.text()).toContain('50,00 €');
+    expect(cells[0]!.text()).not.toContain('-50,00'); // transfert = crédit vu de la destination
     // Pied de page : +5000 (transfert entrant réglé) − 500 (dépense réglée) = 4500,
     // aucune double lecture de la ligne unique de transfert.
     expect(wrapper.find('.footer-figures').text()).toContain('45,00 €');

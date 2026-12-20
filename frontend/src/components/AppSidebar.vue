@@ -5,11 +5,15 @@
  */
 import { computed, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
+import { useThemeStore } from '../stores/theme.js';
+import AppModal from './AppModal.vue';
+import IconAction from './IconAction.vue';
 import { accountBalanceMins } from '../utils/balance.js';
 import { formatMins } from '../utils/money.js';
 import type { Account } from '../api/types.js';
 
 const store = useBudgetStore();
+const theme = useThemeStore();
 
 interface Section {
   key: string;
@@ -88,17 +92,27 @@ async function submitAdd(): Promise<void> {
 
     <button class="add-account" @click="showAdd = true">+ Ajouter un compte</button>
 
-    <div v-if="showAdd" class="modal-backdrop" @click.self="showAdd = false">
-      <div class="modal">
-        <h2>Ajouter un compte</h2>
-        <label>Nom du compte</label>
-        <input v-model="newName" @keyup.enter="submitAdd" placeholder="Nom" />
-        <div class="modal-actions">
-          <button class="secondary" @click="showAdd = false">Annuler</button>
-          <button @click="submitAdd">Ajouter</button>
-        </div>
-      </div>
+    <div class="sidebar-footer">
+      <button
+        type="button"
+        class="theme-toggle"
+        :aria-pressed="theme.theme === 'dark'"
+        :title="theme.theme === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre'"
+        @click="theme.toggle()"
+      >
+        <IconAction :name="theme.theme === 'dark' ? 'sun' : 'moon'" :size="16" />
+        <span>{{ theme.theme === 'dark' ? 'Thème clair' : 'Thème sombre' }}</span>
+      </button>
     </div>
+
+    <AppModal v-if="showAdd" title="Ajouter un compte" @close="showAdd = false">
+      <label>Nom du compte</label>
+      <input v-model="newName" @keyup.enter="submitAdd" placeholder="Nom" />
+      <div class="modal-actions">
+        <button class="secondary" @click="showAdd = false">Annuler</button>
+        <button @click="submitAdd">Ajouter</button>
+      </div>
+    </AppModal>
   </aside>
 </template>
 
@@ -106,25 +120,25 @@ async function submitAdd(): Promise<void> {
 .sidebar {
   width: 260px;
   flex: none;
-  background: #1a6f8e;
-  color: #fff;
+  background: var(--sidebar-bg);
+  color: var(--on-band);
   display: flex;
   flex-direction: column;
   padding: 12px 0;
   overflow-y: auto;
 }
 .sidebar-brand { padding: 4px 16px 12px; }
-.sidebar-brand .brand { color: #fff; font-size: 1.05rem; }
+.sidebar-brand .brand { color: var(--on-band); font-size: 1.05rem; }
 .sidebar-nav { display: flex; flex-direction: column; padding: 0 8px 8px; border-bottom: 1px solid rgb(255 255 255 / 25%); }
 .sidebar-nav a {
-  color: #eaf6fb; text-decoration: none; padding: 6px 10px; border-radius: 6px; font-size: 0.9rem;
+  color: var(--rail-text); text-decoration: none; padding: 6px 10px; border-radius: 6px; font-size: 0.9rem;
 }
 .sidebar-nav a:hover { background: rgb(255 255 255 / 12%); }
 .sidebar-nav a.router-link-active { background: rgb(255 255 255 / 22%); color: #fff; }
 .sidebar-total {
   display: flex; justify-content: space-between; align-items: baseline;
   padding: 10px 16px 6px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em;
-  color: #cfe9f2;
+  color: var(--rail-muted);
 }
 .sidebar-section { padding: 2px 8px; }
 .section-head-btn {
@@ -135,21 +149,28 @@ async function submitAdd(): Promise<void> {
 .section-head-btn:hover { background: rgb(255 255 255 / 12%); }
 .section-head-btn .caret { font-size: 0.6rem; }
 .section-head-btn .lbl { flex: 1; text-align: left; }
-.section-head-btn .val { font-weight: 400; font-variant-numeric: tabular-nums; color: #dceef5; }
+.section-head-btn .val { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--rail-dim); }
 .account-list { list-style: none; margin: 0; padding: 0 0 6px; }
 .account-link {
   display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
-  color: #eaf6fb; text-decoration: none; padding: 5px 10px 5px 22px; border-radius: 6px; font-size: 0.88rem;
+  color: var(--rail-text); text-decoration: none; padding: 5px 10px 5px 22px; border-radius: 6px; font-size: 0.88rem;
 }
 .account-link:hover { background: rgb(255 255 255 / 12%); }
 .account-link.router-link-active { background: rgb(255 255 255 / 22%); color: #fff; }
 .account-link .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-link .val { font-variant-numeric: tabular-nums; flex: none; }
-.account-link .val.negative { color: #ffb3ab; }
-.empty { color: #a9d4e2; font-size: 0.8rem; padding: 4px 22px; list-style: none; }
+.account-link .val.negative { color: var(--rail-negative); }
+.empty { color: var(--rail-empty); font-size: 0.8rem; padding: 4px 22px; list-style: none; }
 .add-account {
-  margin: 10px 16px; align-self: flex-start; background: rgb(255 255 255 / 18%); color: #fff;
+  margin: 10px 16px; align-self: flex-start; background: rgb(255 255 255 / 18%); color: var(--on-band);
   border-radius: 999px; padding: 6px 14px; font-size: 0.85rem;
 }
 .add-account:hover { background: rgb(255 255 255 / 30%); }
+/* SPEC C6 : bascule de thème en pied de rail. */
+.sidebar-footer { margin-top: auto; padding: 10px 16px 4px; border-top: 1px solid rgb(255 255 255 / 25%); }
+.theme-toggle {
+  display: inline-flex; align-items: center; gap: 8px; background: transparent; color: var(--rail-text);
+  border: 0; padding: 6px 8px; border-radius: 6px; font-size: 0.85rem; cursor: pointer;
+}
+.theme-toggle:hover { background: rgb(255 255 255 / 12%); color: var(--on-band); }
 </style>
