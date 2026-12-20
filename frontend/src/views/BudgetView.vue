@@ -329,6 +329,11 @@ async function persistMonth(m: string): Promise<void> {
 const carryTarget = ref<string | null>(null);
 const carrySum = ref(0);
 
+/** Libellé de l'action : nomme la SOURCE (mois précédent) puis la destination, sans ambiguïté. */
+function carryLabel(m: string): string {
+  return `Reprendre le budget de ${shortMonthLabel(shiftMonth(m, -1))} dans ${shortMonthLabel(m)}`;
+}
+
 async function carryOver(m: string): Promise<void> {
   const prev = shiftMonth(m, -1);
   let prevBudget = budgets.value[prev];
@@ -430,8 +435,8 @@ onMounted(() => {
               >{{ shortMonthLabel(m) }}</button>
               <button
                 class="icon-btn carry"
-                :aria-label="`Reprendre le budget de ${shortMonthLabel(m)}`"
-                :title="`Reprendre le budget de ${shortMonthLabel(m)}`"
+                :aria-label="carryLabel(m)"
+                :title="carryLabel(m)"
                 @click="carryOver(m)"
               ><IconAction name="carry" /></button>
               <div class="rta" :class="{ negative: rtaOf(m) < 0 }">RTA : {{ formatMins(rtaOf(m)) }}</div>

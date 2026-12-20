@@ -134,7 +134,8 @@ describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
     monthData[PREV] = withAllocations(PREV, { cat1: 40000, cat2: 10000 });
     monthData[CURRENT] = withAllocations(CURRENT, {}); // lignes présentes dans la grille
     const wrapper = await mountView();
-    const carry = `button[aria-label="Reprendre le budget de ${shortMonthLabel(CURRENT)}"]`;
+    // Le libellé nomme la SOURCE (mois précédent) puis la destination : pas d'ambiguïté.
+    const carry = `button[aria-label="Reprendre le budget de ${shortMonthLabel(PREV)} dans ${shortMonthLabel(CURRENT)}"]`;
 
     await wrapper.find(carry).trigger('click');
     await flushPromises();
@@ -185,7 +186,7 @@ describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
   it('mois précédent vide : message d\'info, aucune boîte de dialogue', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, {}); // lignes présentes, tout à 0
     const wrapper = await mountView();
-    await wrapper.find(`button[aria-label="Reprendre le budget de ${shortMonthLabel(CURRENT)}"]`).trigger('click');
+    await wrapper.find(`button[aria-label="Reprendre le budget de ${shortMonthLabel(PREV)} dans ${shortMonthLabel(CURRENT)}"]`).trigger('click');
     await flushPromises();
     expect(wrapper.find('.alert.info').text()).toContain('Aucune allocation le mois précédent');
     expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
