@@ -22,3 +22,5 @@ data/
 
 # OS
 .DS_Store
+# spécifications éphémères de factory (ne pas versionner ; seul specifications.md est suivi)
+SPEC*.md
