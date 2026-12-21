@@ -65,9 +65,19 @@ export interface ImportSummary {
   rowsSkippedZeroAmount: number;
 }
 
+export interface ImportBudgetSummary {
+  monthsImported: number;
+  groupsCreated: number;
+  categoriesCreated: number;
+  allocationsWritten: number;
+  rowsSkippedBefore2026: number;
+}
+
 export interface Ynab4ImportUseCases {
   /** Importe un export registre YNAB4 (CSV tabulé) et retourne un résumé. */
   importRegister(text: string): ImportSummary;
+  /** C2 : importe un export Budget YNAB4 (CSV tabulé), mois >= 2026-01 seulement. */
+  importBudget(text: string): ImportBudgetSummary;
 }
 
 export interface BudgetUseCases {

@@ -143,18 +143,18 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
         break;
       }
       case 'income': {
-        // FR-11 : le revenu n'a pas d'enveloppe (il alimente le Ready to Assign).
-        target.categoryId = null;
+        // FR-11 : le revenu n'exige pas d'enveloppe ; YNAB4 peut en porter une
+        // (entrées catégorisées netées dans Outflows) : on la conserve si fournie.
         target.transferAccountId = null;
         break;
       }
       case 'transfer': {
-        // FR-12 : deux comptes différents, pas d'enveloppe.
+        // FR-12 : deux comptes différents. L'enveloppe est OPTIONNELLE : YNAB4
+        // compte les transferts catégorisés en Outflows (règle vérifiée sur l'export).
         if (!target.transferAccountId) {
           throw new BusinessRuleError(TRANSFER_TARGET_REQUIRED, 'Un transfert exige un compte destination (transfer_account_id)');
         }
         assertValidTransfer(target.accountId, target.transferAccountId);
-        target.categoryId = null;
         break;
       }
     }
@@ -172,7 +172,7 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
     }
     // Une dépense n'a besoin d'une enveloppe que si le compte est dans le budget ;
     // si une enveloppe est fournie (tout compte), elle doit exister et être active.
-    if (t.type === 'expense' && t.categoryId !== null) {
+    if (t.categoryId !== null) {
       const category = this.categories.findCategoryById(t.categoryId);
       if (!category || category.deletedAt !== null) {
         throw new BusinessRuleError(UNKNOWN_CATEGORY, `Enveloppe inconnue ou supprimée : ${t.categoryId}`);

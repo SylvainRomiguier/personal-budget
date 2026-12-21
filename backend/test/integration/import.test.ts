@@ -22,7 +22,7 @@ beforeEach(() => {
   process.env.YNAB4_CLOSED_ACCOUNTS = 'Ferme';
   stores = createSqliteStores(':memory:');
   const useCases = createUseCases(stores);
-  importService = new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, useCases.transactions);
+  importService = new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, useCases.transactions, stores.allocations);
 });
 
 describe('import registre YNAB4', () => {

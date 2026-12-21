@@ -133,6 +133,17 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     return useCases.imports.importRegister(text);
   });
 
+  // --- import YNAB4 Budget (C2) : mois >= 2026-01 → budget_allocations ---
+
+  app.post('/api/import/ynab4/budget', { bodyLimit: 64 * 1024 * 1024 }, async (request, reply) => {
+    const body = request.body as { text?: unknown } | null;
+    const text = typeof body?.text === 'string' ? body.text : undefined;
+    if (text === undefined || text.trim() === '') {
+      throw new InvalidInputError('Champ « text » requis (contenu du budget YNAB4)');
+    }
+    return useCases.imports.importBudget(text);
+  });
+
   // --- comptes (UC-01, UC-10) ---
 
   app.get('/api/accounts', async (request, reply) => {
@@ -283,6 +294,9 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
         allocated_mins: view.totals.allocatedMins,
         ready_to_assign_mins: view.totals.readyToAssignMins,
       },
+      income_this_mins: view.incomeThisMins,
+      income_next_mins: view.incomeNextMins,
+      uncategorized_count: view.uncategorizedCount,
       groups: view.groups.map((g) => ({
         group_id: g.groupId,
         name: g.name,
@@ -314,6 +328,9 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
         allocated_mins: view.totals.allocatedMins,
         ready_to_assign_mins: view.totals.readyToAssignMins,
       },
+      income_this_mins: view.incomeThisMins,
+      income_next_mins: view.incomeNextMins,
+      uncategorized_count: view.uncategorizedCount,
       groups: view.groups.map((g) => ({
         group_id: g.groupId,
         name: g.name,

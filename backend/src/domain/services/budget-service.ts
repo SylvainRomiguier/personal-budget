@@ -14,18 +14,58 @@ export function monthIncomeMins(transactions: readonly Transaction[], period: Mo
     .reduce((sum, t) => sum + t.amountMins, 0);
 }
 
-/** Dépenses (en valeur absolue, positives) par enveloppe pour le mois civil. */
+/**
+ * Dépenses nettes par enveloppe pour le mois civil, règle YNAB4 vérifiée sur
+ * l'export (Budget.csv) : chaque ligne du registre compte selon le compte où elle
+ * apparaît. Un transfert y existe en DEUX lignes (sortie côté source, entrée côté
+ * destination) ; notre modèle n'en garde qu'une, donc la contribution d'un
+ * transfert est : (+|montant| si la source est comptée) + (−|montant| si la
+ * destination est comptée), où « compté » = on-budget ou clôturé. Un revenu
+ * catégorisé compte en entrée ; une dépense en sortie. Les comptes hors-budget
+ * (non clôturés) n'y contribuent jamais. Par défaut aucun compte exclu.
+ */
+export interface SpentClassification {
+  onBudgetAccountIds: ReadonlySet<string> | null; // null : tout compte est du budget
+  closedAccountIds: ReadonlySet<string> | null; // null : aucun compte clôturé
+}
+
 export function spentByCategoryMins(
   transactions: readonly Transaction[],
   period: MonthPeriod,
+  classification: SpentClassification | null = null,
 ): Map<string, Mins> {
   const spent = new Map<string, Mins>();
   for (const t of transactions) {
-    if (t.deletedAt !== null || t.type !== 'expense' || t.categoryId === null) continue;
+    if (t.deletedAt !== null || t.categoryId === null) continue;
     if (!period.contains(t.date)) continue;
-    spent.set(t.categoryId, (spent.get(t.categoryId) ?? 0) + Math.abs(t.amountMins));
+    const net = netSpentMins(t, classification);
+    if (net !== 0) spent.set(t.categoryId, (spent.get(t.categoryId) ?? 0) + net);
   }
   return spent;
+}
+
+/**
+ * Contribution d'une transaction au Outflows de son enveloppe — règle YNAB4
+ * vérifiée cellule par cellule sur l'export (6071/6072) : une ligne du registre
+ * compte selon le compte où elle apparaît ; un compte du budget compte toutes ses
+ * lignes (sortie +, entrée −), un compte clôturé ne compte que ses SORTIES, un
+ * compte hors-budget non clôturé jamais. Un transfert existe dans YNAB4 en deux
+ * lignes (sortie côté source, entrée côté destination) ; notre modèle n'en a qu'une,
+ * donc : (+|montant| si la source est comptée comme sortie) + (−|montant| si la
+ * destination est du budget).
+ */
+function netSpentMins(t: Transaction, c: SpentClassification | null): Mins {
+  const on = (id: string | null): boolean =>
+    id !== null && (c === null || c.onBudgetAccountIds === null || c.onBudgetAccountIds.has(id));
+  const closed = (id: string | null): boolean =>
+    id !== null && c !== null && c.closedAccountIds !== null && c.closedAccountIds.has(id);
+  if (t.type === 'transfer') {
+    // ligne « sortie » (source) comptée si on-budget ou clôturée ; ligne « entrée » (destination) comptée si on-budget seulement.
+    return (on(t.accountId) || closed(t.accountId) ? Math.abs(t.amountMins) : 0) + (on(t.transferAccountId) ? -Math.abs(t.amountMins) : 0);
+  }
+  const counted = t.type === 'income' ? on(t.accountId) : on(t.accountId) || closed(t.accountId);
+  if (!counted) return 0;
+  return t.type === 'income' ? -Math.abs(t.amountMins) : Math.abs(t.amountMins);
 }
 
 /** Index absolu d'un mois YYYY-MM (year*12 + month−1), pour chaîner les mois civils. */
@@ -42,6 +82,7 @@ export function carryoverBalanceMins(
   transactions: readonly Transaction[],
   allocations: readonly Allocation[],
   targetMonth: string,
+  classification: SpentClassification | null = null,
 ): Map<string, Mins> {
   const targetIdx = monthIndex(targetMonth);
 
@@ -54,13 +95,22 @@ export function carryoverBalanceMins(
     allocByIdx.set(a.categoryId, byIdx);
   }
 
+  // Plancher global de la chaîne : premier mois d'allocation (aligné YNAB4,
+  // dont la colonne Balance cumule depuis le premier mois du fichier).
+  let floorIdx = Number.POSITIVE_INFINITY;
+  for (const a of allocations) {
+    const idx = monthIndex(a.month);
+    if (idx < floorIdx) floorIdx = idx;
+  }
+
   const spentByIdx = new Map<string, Map<number, Mins>>();
   for (const t of transactions) {
-    if (t.deletedAt !== null || t.type !== 'expense' || t.categoryId === null) continue;
+    if (t.deletedAt !== null || t.categoryId === null) continue;
     const idx = monthIndex(t.date.slice(0, 7));
     if (idx > targetIdx) continue;
+    const net = netSpentMins(t, classification);
     const byIdx = spentByIdx.get(t.categoryId) ?? new Map<number, Mins>();
-    byIdx.set(idx, (byIdx.get(idx) ?? 0) + Math.abs(t.amountMins));
+    byIdx.set(idx, (byIdx.get(idx) ?? 0) + net);
     spentByIdx.set(t.categoryId, byIdx);
   }
 
@@ -72,6 +122,7 @@ export function carryoverBalanceMins(
     let first = Number.POSITIVE_INFINITY;
     if (alloc) for (const idx of alloc.keys()) first = Math.min(first, idx);
     if (spent) for (const idx of spent.keys()) first = Math.min(first, idx);
+    if (Number.isFinite(floorIdx)) first = Math.max(first, floorIdx);
     let balance = 0;
     for (let idx = first; idx <= targetIdx; idx++) {
       balance += (alloc?.get(idx) ?? 0) - (spent?.get(idx) ?? 0);
@@ -117,6 +168,15 @@ export interface MonthBudgetView {
     allocatedMins: Mins;
     readyToAssignMins: Mins;
   };
+  /**
+   * Revenus « façon YNAB4 » : enveloppes Income:Available this/next month.
+   * « Income for [M] » de l'en-tête = this(M) + next(M−1) (déplacement de revenus
+   * d'un mois à l'autre via ces enveloppes, cf. export YNAB4).
+   */
+  incomeThisMins: Mins;
+  incomeNextMins: Mins;
+  /** Transactions dépensières sans enveloppe sur un compte du budget (avertissement utilisateur). */
+  uncategorizedCount: number;
   groups: MonthBudgetGroupView[];
 }
 
@@ -127,6 +187,8 @@ export interface MonthBudgetInput {
   allocations: readonly Allocation[];
   categories: readonly Category[];
   groups: readonly CategoryGroup[];
+  /** Classification des comptes pour la règle Outflows YNAB4. */
+  classification?: SpentClassification | null;
 }
 
 /**
@@ -137,13 +199,13 @@ export interface MonthBudgetInput {
  */
 export function buildMonthBudgetView(input: MonthBudgetInput): MonthBudgetView {
   const { period, transactions, allocations, categories, groups } = input;
-  const spent = spentByCategoryMins(transactions, period);
+  const spent = spentByCategoryMins(transactions, period, input.classification ?? null);
   const allocated = new Map<string, Mins>();
   for (const a of allocations) {
     if (a.month !== period.key) continue;
     allocated.set(a.categoryId, (allocated.get(a.categoryId) ?? 0) + a.allocatedMins);
   }
-  const balance = carryoverBalanceMins(transactions, allocations, period.key);
+  const balance = carryoverBalanceMins(transactions, allocations, period.key, input.classification ?? null);
 
   const groupsById = new Map(groups.map((g) => [g.id, g]));
   const byGroup = new Map<string, MonthBudgetCategoryView[]>();
@@ -180,6 +242,7 @@ export function buildMonthBudgetView(input: MonthBudgetInput): MonthBudgetView {
   groupViews.sort((a, b) => a.groupId.localeCompare(b.groupId));
 
   const incomeMins = monthIncomeMins(transactions, period);
+  const { incomeThisMins, incomeNextMins } = envelopeIncomeMins(transactions, period, categories);
   const totalAllocated = allocations
     .filter((a) => a.month === period.key)
     .reduce((sum, a) => sum + a.allocatedMins, 0);
@@ -191,6 +254,41 @@ export function buildMonthBudgetView(input: MonthBudgetInput): MonthBudgetView {
       allocatedMins: totalAllocated,
       readyToAssignMins: readyToAssignMins(incomeMins, totalAllocated),
     },
+    uncategorizedCount: countUncategorized(transactions, input.classification ?? null),
+    incomeThisMins,
+    incomeNextMins,
     groups: groupViews,
   };
+}
+
+/** Enveloppes « Income » de YNAB4 (déplacement de revenus entre mois). */
+const INCOME_THIS_ENV = 'Income:Available this month';
+const INCOME_NEXT_ENV = 'Income:Available next month';
+
+/** Σ des revenus catégorisés dans chaque enveloppe Income, pour le mois donné. */
+function envelopeIncomeMins(
+  transactions: readonly Transaction[],
+  period: MonthPeriod,
+  categories: readonly { id: string; name: string }[],
+): { incomeThisMins: Mins; incomeNextMins: Mins } {
+  const byName = new Map(categories.map((c) => [c.name, c.id]));
+  const thisId = byName.get(INCOME_THIS_ENV);
+  const nextId = byName.get(INCOME_NEXT_ENV);
+  let incomeThisMins: Mins = 0;
+  let incomeNextMins: Mins = 0;
+  for (const t of transactions) {
+    if (t.deletedAt !== null || t.type !== 'income' || !period.contains(t.date)) continue;
+    if (t.categoryId !== null && t.categoryId === thisId) incomeThisMins += t.amountMins;
+    else if (t.categoryId !== null && t.categoryId === nextId) incomeNextMins += t.amountMins;
+  }
+  return { incomeThisMins, incomeNextMins };
+}
+
+/** Nombre de dépenses sans enveloppe sur un compte du budget (règle FR-10). */
+function countUncategorized(transactions: readonly Transaction[], c: SpentClassification | null): number {
+  const on = (id: string): boolean =>
+    c === null || c.onBudgetAccountIds === null || c.onBudgetAccountIds.has(id);
+  return transactions.filter(
+    (t) => t.deletedAt === null && t.type === 'expense' && t.categoryId === null && on(t.accountId),
+  ).length;
 }

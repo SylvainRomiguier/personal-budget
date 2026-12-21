@@ -12,6 +12,7 @@ import {
   type MonthBudgetView,
 } from '../../domain/services/budget-service.js';
 import type {
+  AccountRepository,
   AllocationRepository,
   CategoryRepository,
   TransactionRepository,
@@ -23,16 +24,24 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     private readonly transactions: TransactionRepository,
     private readonly categories: CategoryRepository,
     private readonly allocations: AllocationRepository,
+    private readonly accounts: AccountRepository,
   ) {}
 
   monthBudget(month: string): MonthBudgetView {
     const period = MonthPeriod.parse(month);
+    // Règle YNAB4 (vérifiée cellule par cellule sur l'export) : un compte du budget
+    // compte toutes ses lignes (sortie +, entrée −), un compte clôturé ne compte que
+    // ses sorties, un compte hors-budget non clôturé jamais.
+    const all = this.accounts.list({ includeClosed: true });
+    const onBudget = new Set(all.filter((a) => a.onBudget).map((a) => a.id));
+    const closed = new Set(all.filter((a) => a.closedAt !== null).map((a) => a.id));
     return buildMonthBudgetView({
       period,
       transactions: this.transactions.list({}),
       allocations: this.allocations.listAll(),
       categories: this.categories.listCategories({ includeDeleted: true }),
       groups: this.categories.listGroups({ includeDeleted:true }),
+      classification: { onBudgetAccountIds: onBudget, closedAccountIds: closed },
     });
   }
 

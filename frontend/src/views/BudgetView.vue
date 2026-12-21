@@ -62,7 +62,10 @@ const catIndex = computed(() => {
 
 async function loadWindow(): Promise<void> {
   try {
-    const keys = months.value;
+    // Les deux mois précédant la fenêtre sont chargés aussi : la ligne d'en-tête
+    // « … in [M−1] » de la première colonne affichée a besoin de M−1, et son terme
+    // « Income for [M−1] » (= this(M−1) + next(M−2)) a besoin de M−2.
+    const keys = [...months.value, shiftMonth(windowStart.value, -1), shiftMonth(windowStart.value, -2)];
     const results = await Promise.all(keys.map((m) => api.getBudget(m)));
     const nextBudgets: Record<string, MonthBudget> = {};
     const nextBuffers: Record<string, Allocations> = {};
@@ -118,13 +121,29 @@ const sortMode = ref<0 | 1 | 2>(0);
 /** Groupes repliés (A2 : chevron des lignes de groupe). */
 const collapsed = ref<Record<string, boolean>>({});
 
+/**
+ * Groupes JAMAIS affichés dans la colonne Enveloppes (décision utilisateur 2026-12-21) :
+ * « Income » remonte dans l'en-tête de mois (« Income for … ») et « Uncategorized
+ * Transactions » ne sert qu'à l'avertissement de transactions à catégoriser.
+ */
+const HIDDEN_GROUP_NAMES = new Set(['Income', 'Uncategorized Transactions']);
+/** Groupe replié par défaut et placé en dernier. */
+const HIDDEN_CATEGORY_GROUP = 'Hidden Categories';
+
+function isCollapsedGroup(g: { group_id: string; name: string }): boolean {
+  const v = collapsed.value[g.group_id];
+  return v === undefined ? g.name === HIDDEN_CATEGORY_GROUP : v;
+}
+
 const editingCat = ref<{ id: string; text: string } | null>(null);
 const editingGroup = ref<{ id: string; text: string } | null>(null);
 
 /** Lignes affichées (recherche + tri), dérivées du mois ciblé. */
 const rows = computed(() => {
   const q = search.value.trim().toLowerCase();
-  const src = budgets.value[focusedMonth.value]?.groups ?? [];
+  const src = (budgets.value[focusedMonth.value]?.groups ?? []).filter(
+    (g) => !HIDDEN_GROUP_NAMES.has(g.name),
+  );
   return src
     .map((g) => {
       let cats = g.categories;
@@ -136,8 +155,18 @@ const rows = computed(() => {
       }
       return { group: g, cats };
     })
-    .filter((r) => !q || r.cats.length > 0);
+    .filter((r) => !q || r.cats.length > 0)
+    // « Hidden Categories » toujours en dernier (décision utilisateur 2026-12-21).
+    .sort((a, b) =>
+      (a.group.name === HIDDEN_CATEGORY_GROUP ? 1 : 0) - (b.group.name === HIDDEN_CATEGORY_GROUP ? 1 : 0),
+    );
 });
+
+/** Libellé d'enveloppe sans le préfixe de groupe (« Obligatoire:Eau » → « Eau »). */
+function catDisplayName(name: string, groupName: string): string {
+  const prefix = `${groupName}:`;
+  return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+}
 
 function toggleSort(): void {
   sortMode.value = ((sortMode.value + 1) % 3) as 0 | 1 | 2;
@@ -231,6 +260,54 @@ function rtaOf(m: string): number {
   return budgets.value[m]?.totals.ready_to_assign_mins ?? 0;
 }
 
+/**
+ * Revenus « façon YNAB4 » du mois M — ligne « Income for … » de l'en-tête :
+ * Σ(enveloppe « Available this month » de M) + Σ(enveloppe « Available next month »
+ * de M−1) : c'est ainsi que YNAB4 déplace les revenus d'un mois à l'autre.
+ */
+function incomeOf(m: string): number {
+  return (
+    (budgets.value[m]?.income_this_mins ?? 0) +
+    (budgets.value[shiftMonth(m, -1)]?.income_next_mins ?? 0)
+  );
+}
+
+/** Somme des dépassements (spent > budgetisé) du mois m, hors groupes masqués. */
+function overspentOf(m: string): number {
+  const b = budgets.value[m];
+  if (!b) return 0;
+  let total = 0;
+  for (const g of b.groups) {
+    if (HIDDEN_GROUP_NAMES.has(g.name)) continue;
+    for (const c of g.categories) {
+      total += Math.max(0, c.spent_mins - (allocationsOf(m)[c.category_id] ?? 0));
+    }
+  }
+  return total;
+}
+
+/** « Not budgeted / overbudgeted » d'un mois = revenus − Σ budgetisé (FR-18). */
+function notBudgetedOf(m: string): number {
+  return incomeOf(m) - budgetedTotalOf(m);
+}
+
+/**
+ * Report cumulatif affiché en pied de chaque colonne de mois :
+ * bottom(m) = bottom(m−1) + RTA(m), semé par le RTA du mois précédent la fenêtre.
+ */
+const carryBottoms = computed<Record<string, number>>(() => {
+  const out: Record<string, number> = {};
+  let acc = notBudgetedOf(shiftMonth(months.value[0]!, -1));
+  for (const m of months.value) {
+    acc += notBudgetedOf(m);
+    out[m] = acc;
+  }
+  return out;
+});
+
+/** Transactions dépensières sans enveloppe (comptes du budget) du mois ciblé. */
+const uncategorizedCount = computed(() => budgets.value[focusedMonth.value]?.uncategorized_count ?? 0);
+
 function budgetedTotalOf(m: string): number {
   return totalAllocated(allocationsOf(m));
 }
@@ -318,7 +395,9 @@ async function persistMonth(m: string): Promise<void> {
   }));
   try {
     await store.saveAllocations(m, entries);
-    await reloadMonth(m);
+    // La colonne « Solde » chaîne (allocations − dépenses) depuis le début : toute
+    // modification d'un mois décale les soldes des mois suivants affichés → les recharger.
+    await Promise.all(months.value.filter((x) => x >= m).map(reloadMonth));
   } catch (e) {
     store.error = e instanceof Error ? e.message : String(e);
   }
@@ -407,6 +486,13 @@ onMounted(() => {
 
     <AppAlerts />
 
+    <div v-if="uncategorizedCount > 0" class="alert warn" role="alert">
+      <span class="alert-text">
+        {{ uncategorizedCount }} transaction{{ uncategorizedCount > 1 ? 's' : '' }} dépensière{{ uncategorizedCount > 1 ? 's' : '' }}
+        sans enveloppe sur les comptes du budget ({{ shortMonthLabel(focusedMonth) }}) : à catégoriser.
+      </span>
+    </div>
+
     <div class="grid-scroll">
       <table class="ynab-grid">
         <thead>
@@ -439,7 +525,13 @@ onMounted(() => {
                 :title="carryLabel(m)"
                 @click="carryOver(m)"
               ><IconAction name="carry" /></button>
-              <div class="rta" :class="{ negative: rtaOf(m) < 0 }">RTA : {{ formatMins(rtaOf(m)) }}</div>
+              <div class="hdr-stack">
+                <div class="hdr-line"><span>{{ notBudgetedOf(shiftMonth(m, -1)) < 0 ? 'Overbudgeted in' : 'Not Budgeted in' }} {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(notBudgetedOf(shiftMonth(m, -1))) }}</span></div>
+                <div class="hdr-line"><span>Overspent in {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(-overspentOf(shiftMonth(m, -1))) }}</span></div>
+                <div class="hdr-line"><span>Income for {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(incomeOf(m)) }}</span></div>
+                <div class="hdr-line"><span>Budgeted in {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(-budgetedTotalOf(m)) }}</span></div>
+                <div class="hdr-line carry-bottom" :class="{ negative: carryBottoms[m] < 0 }"><span>= {{ formatMins(Math.abs(carryBottoms[m]!)) }} {{ carryBottoms[m]! < 0 ? 'Overbudgeted' : 'Available to Budget' }}</span></div>
+              </div>
             </th>
           </tr>
           <tr>
@@ -458,8 +550,8 @@ onMounted(() => {
                 <button
                   type="button"
                   class="icon-btn chevron-btn"
-                  :class="{ collapsed: collapsed[r.group.group_id] }"
-                  :aria-label="collapsed[r.group.group_id] ? `Déplier le groupe ${r.group.name}` : `Replier le groupe ${r.group.name}`"
+                  :class="{ collapsed: isCollapsedGroup(r.group) }"
+                  :aria-label="isCollapsedGroup(r.group) ? `Déplier le groupe ${r.group.name}` : `Replier le groupe ${r.group.name}`"
                   @click="toggleGroup(r.group.group_id)"
                 ><IconAction name="chevron" /></button>
                 <template v-if="editingGroup?.id === r.group.group_id">
@@ -474,7 +566,7 @@ onMounted(() => {
                 <td class="num" :class="[balanceClass(groupTotalsOf(r.group.group_id, m).balance), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(groupTotalsOf(r.group.group_id, m).balance) }}</strong></td>
               </template>
             </tr>
-            <template v-if="!collapsed[r.group.group_id]">
+            <template v-if="!isCollapsedGroup(r.group)">
               <tr v-for="c in r.cats" :key="`${r.group.group_id}-${c.category_id}`">
                 <td class="sticky-col">
                   <template v-if="editingCat?.id === c.category_id">
@@ -482,7 +574,7 @@ onMounted(() => {
                     <button type="button" class="icon-btn" aria-label="Valider le nouveau nom" title="Valider le nouveau nom" @click="confirmEditCat"><IconAction name="check" /></button>
                   </template>
                   <button v-else type="button" class="label-link" @click="startEditCat(c.category_id, c.name)">
-                    {{ c.name }}
+                    {{ catDisplayName(c.name, r.group.name) }}
                     <span v-if="c.deleted" class="badge">supprimée</span>
                   </button>
                 </td>
@@ -568,7 +660,7 @@ onMounted(() => {
 .toolbar-controls { display: flex; align-items: center; gap: 8px; }
 .toolbar-controls input[type="search"] { width: 240px; }
 /* U4 : barre d'onglets de mois (chrome YNAB4) — cellule d'année + 12 onglets, actif bleu. */
-.month-tabs { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; }
+.month-tabs { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; flex-shrink: 0; }
 .year-cell {
   display: inline-flex; align-items: center; padding: 6px 14px; font-weight: 700;
   background: var(--chrome); color: var(--on-band); border-radius: 6px 0 0 6px;
@@ -648,4 +740,14 @@ onMounted(() => {
 .chevron-btn.collapsed svg { transform: rotate(-90deg); }
 .label-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; text-align: left; }
 .label-link:hover { color: var(--accent); }
+
+/* En-tête de mois façon YNAB4 : lignes empilées (Income for…, Budgeted in…,
+   Overspent in…, Not Budgeted/Overbudgeted in…, report cumulatif en pied). */
+.hdr-stack { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; font-size: 0.68rem; font-weight: 400; line-height: 1.35; text-align: right; opacity: 0.9; }
+.hdr-line { display: flex; justify-content: space-between; gap: 10px; }
+.hdr-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hdr-line.carry-bottom { font-weight: 700; }
+.hdr-line.carry-bottom.negative { color: var(--red, #c0392b); }
+/* Avertissement « transactions à catégoriser » (même rendu qu'AppAlerts). */
+.alert.warn { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--chrome-2); color: var(--chrome-text); }
 </style>

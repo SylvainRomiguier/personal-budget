@@ -50,6 +50,8 @@ export interface TransactionRepository {
 export interface ImportRepository {
   /** true si cette empreinte a déjà été importée (quel que soit le lot). */
   existsFingerprint(fingerprint: string): boolean;
+  /** Toutes les empreintes déjà enregistrées (lot courant exclu : snapshot au début de l'import). */
+  listFingerprints(): string[];
   /** Trace qu'une transaction a été créée par un import (batch + empreinte). */
   record(input: { batchId: string; fingerprint: string; transactionId: string }): void;
 }
