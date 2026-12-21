@@ -76,6 +76,11 @@ export interface MonthBudget {
     allocated_mins: number;
     ready_to_assign_mins: number;
   };
+  /** Dépenses sans enveloppe sur comptes du budget (avertissement). */
+  uncategorized_count: number;
+  /** Revenus « YNAB4 » : enveloppes Income:Available this/next month. */
+  income_this_mins: number;
+  income_next_mins: number;
   groups: BudgetGroupView[];
 }
 

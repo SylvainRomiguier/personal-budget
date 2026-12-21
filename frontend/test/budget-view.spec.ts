@@ -41,6 +41,9 @@ const categories = [
 type MonthFixture = {
   month: string;
   totals: { income_mins: number; allocated_mins: number; ready_to_assign_mins: number };
+  income_this_mins: number;
+  income_next_mins: number;
+  uncategorized_count: number;
   groups: Array<{
     group_id: string;
     name: string;
@@ -57,7 +60,14 @@ type MonthFixture = {
 };
 
 function emptyBudget(month: string): MonthFixture {
-  return { month, totals: { income_mins: 0, allocated_mins: 0, ready_to_assign_mins: 0 }, groups: [] };
+  return {
+    month,
+    totals: { income_mins: 0, allocated_mins: 0, ready_to_assign_mins: 0 },
+    income_this_mins: 0,
+    income_next_mins: 0,
+    uncategorized_count: 0,
+    groups: [],
+  };
 }
 
 let monthData: Record<string, MonthFixture> = {};
@@ -66,6 +76,9 @@ function withAllocations(month: string, allocated: Record<string, number>, spent
   return {
     month,
     totals: { income_mins: 0, allocated_mins: 0, ready_to_assign_mins: 0 },
+    income_this_mins: 0,
+    income_next_mins: 0,
+    uncategorized_count: 0,
     groups: [{
       group_id: 'grp1',
       name: 'Vie courante',
@@ -121,11 +134,12 @@ describe('BudgetView — grille YNAB glissante (13 mois)', () => {
 
   it('alerte visuellement quand le RTA d\'un mois est négatif (sans blocage)', async () => {
     const f = withAllocations(CURRENT, { cat1: 80000 });
+    f.income_this_mins = 50000;
     f.totals = { income_mins: 50000, allocated_mins: 80000, ready_to_assign_mins: -30000 };
     monthData[CURRENT] = f;
     const wrapper = await mountView();
     expect(wrapper.text()).toContain(formatMins(-30000));
-    expect(wrapper.find('.rta.negative').exists()).toBe(true);
+    expect(wrapper.find('.hdr-line.carry-bottom.negative').exists()).toBe(true);
   });
 });
 
@@ -181,6 +195,38 @@ describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
       { category_id: 'cat1', allocated_mins: 10000 },
       { category_id: 'cat2', allocated_mins: 0 },
     ]);
+  });
+
+  it('propage le solde chaîné aux mois suivants dès l\'enregistrement (réactivité)', async () => {
+    const next = shiftMonth(CURRENT, 1);
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    monthData[next] = withAllocations(next, {});
+    const wrapper = await mountView();
+    expect(wrapper.text()).not.toContain(formatMins(30000));
+    vi.mocked(api.setAllocations).mockImplementationOnce(async (m: string) => {
+      monthData[shiftMonth(m, 1)] = withAllocations(shiftMonth(m, 1), { cat1: 30000 }, {}, { cat1: 30000 });
+      return null as never;
+    });
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    (wrapper.find(sel).element as HTMLInputElement).value = '300';
+    await wrapper.find(sel).trigger('input');
+    await wrapper.find(sel).trigger('blur');
+    await flushPromises();
+    expect(api.setAllocations).toHaveBeenCalledTimes(1);
+    // La colonne du mois suivant affiche désormais le solde chaîné recalculé par le serveur.
+    expect(wrapper.text()).toContain(formatMins(30000));
+  });
+
+  it('la ligne « … in [M−1] » de la première colonne charge aussi M−2 (income next)', async () => {
+    const m1 = shiftMonth(CURRENT, -1);
+    const m2 = shiftMonth(CURRENT, -2);
+    monthData[m1] = withAllocations(m1, {});
+    monthData[m2] = withAllocations(m2, {});
+    monthData[m2].income_next_mins = 70000;
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    // Ligne 1 de la première colonne = notBudgeted(M−1) = this(M−1) + next(M−2) − budgeted(M−1).
+    expect(wrapper.text()).toContain(formatMins(70000));
   });
 
   it('mois précédent vide : message d\'info, aucune boîte de dialogue', async () => {
