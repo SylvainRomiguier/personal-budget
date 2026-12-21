@@ -15,6 +15,13 @@ export class SqliteImportRepository implements ImportRepository {
     return row !== undefined;
   }
 
+  listFingerprints(): string[] {
+    return this.db
+      .prepare('SELECT fingerprint FROM imported_transactions')
+      .all()
+      .map((row) => (row as { fingerprint: string }).fingerprint);
+  }
+
   record(input: { batchId: string; fingerprint: string; transactionId: string }): void {
     this.db
       .prepare('INSERT INTO imported_transactions (id, batch_id, fingerprint, transaction_id) VALUES (?, ?, ?, ?)')

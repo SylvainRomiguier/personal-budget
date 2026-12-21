@@ -85,4 +85,27 @@ CREATE TABLE imported_transactions (
 CREATE INDEX idx_imported_fingerprint ON imported_transactions(fingerprint);
 `;
 
-export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS];
+/**
+ * v5 : C1 — la dédup par empreinte ne joue plus qu'ENTRE imports ; à l'intérieur d'un lot,
+ * le registre fait foi (deux lignes légitimes peuvent porter la même empreinte). Le
+ * contrainte UNIQUE(batch_id, fingerprint) de v4 est donc retirée (table reconstruite).
+ */
+export const MIGRATIONS_005_IMPORTED_DEDUP_SCOPE = `
+CREATE TABLE imported_transactions_v5 (
+  id             TEXT PRIMARY KEY,
+  batch_id       TEXT NOT NULL,
+  fingerprint    TEXT NOT NULL,
+  transaction_id TEXT REFERENCES transactions(id)
+);
+
+INSERT INTO imported_transactions_v5 (id, batch_id, fingerprint, transaction_id)
+  SELECT id, batch_id, fingerprint, transaction_id FROM imported_transactions;
+
+DROP TABLE imported_transactions;
+
+ALTER TABLE imported_transactions_v5 RENAME TO imported_transactions;
+
+CREATE INDEX idx_imported_fingerprint ON imported_transactions(fingerprint);
+`;
+
+export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE];

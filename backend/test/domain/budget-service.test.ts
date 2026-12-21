@@ -57,6 +57,42 @@ describe('BudgetService — revenus, dépenses, RTA (FR-17/18)', () => {
     expect(spent.has('cat3')).toBe(false);
   });
 
+  it('spentByCategoryMins : règle YNAB4 — seuls les comptes du budget comptent ; transferts : source +, destination −', () => {
+    const transactions = [
+      tx({ type: 'expense', amountMins: -19600, categoryId: 'cat1', date: '2026-03-05' }),
+      tx({ type: 'income', amountMins: 7300, categoryId: 'cat1', date: '2026-03-06' }), // entrée catégorisée : retire aux Outflows
+      tx({ type: 'transfer', amountMins: 50000, categoryId: 'cat1', accountId: 'acc1' }), // virement dont la source est du budget : + côté source
+      tx({ type: 'transfer', amountMins: 1000, categoryId: 'cat1', accountId: 'acc1', transferAccountId: 'accOn' }), // destination du budget : −
+      tx({ type: 'expense', amountMins: -4200, categoryId: 'cat1', accountId: 'accOff' }), // hors-budget : jamais compté
+    ];
+    // Classification YNAB4 : acc1 du budget ; accClôturé clôturé (sorties comptées,
+    // entrées non) ; accOff hors-budget non clôturé (jamais).
+    const classification = { onBudgetAccountIds: new Set(['acc1']), closedAccountIds: new Set(['accClôturé']) };
+    const withClosed = [
+      ...transactions,
+      tx({ type: 'expense', amountMins: -700, categoryId: 'cat1', accountId: 'accClôturé' }),
+      tx({ type: 'income', amountMins: 900, categoryId: 'cat1', accountId: 'accClôturé' }), // clôturé : entrée non comptée
+      tx({ type: 'expense', amountMins: -300, categoryId: 'cat1', accountId: 'accOff' }), // hors-budget : jamais compté
+    ];
+    expect(spentByCategoryMins(withClosed, period, classification)).toBeInstanceOf(Map);
+    expect(spentByCategoryMins(withClosed, period, classification).get('cat1')).toBe(19600 - 7300 + 50000 + 1000 + 700);
+    // Sans classification, tout compte contribue (défaut) : le virement acc1→accOff se nette à 0.
+    expect(spentByCategoryMins(transactions, period).get('cat1')).toBe(19600 - 7300 + 50000 + 4200);
+  });
+
+  it('carryoverBalanceMins : la chaîne Solde démarre au premier mois d\'allocation (plancher global YNAB4)', () => {
+    const transactions = [
+      tx({ type: 'expense', amountMins: -50000, categoryId: 'cat1', date: '2014-02-10' }), // antérieur au plancher
+      tx({ type: 'expense', amountMins: -50000, categoryId: 'cat1', date: '2016-03-10' }),
+      tx({ type: 'expense', amountMins: -50000, categoryId: 'cat1', date: '2016-04-10' }),
+    ];
+    const allocations: Allocation[] = [{ id: 'a1', categoryId: 'cat1', month: '2016-03', allocatedMins: 50000 }];
+    // balance(2016-04) = (50000 − 50000) + (0 − 50000) = −50000 : 2014 ignoré (plancher = 2016-03).
+    expect(carryoverBalanceMins(transactions, allocations, '2016-04')).toEqual(new Map([['cat1', -50000]]));
+    // Sans allocation, la chaîne démarre à la première activité (comportement historique).
+    expect(carryoverBalanceMins(transactions, [], '2016-04')).toEqual(new Map([['cat1', -150000]]));
+  });
+
   it('readyToAssignMins = revenus − alloué, peut être négatif (FR-18)', () => {
     expect(readyToAssignMins(100000, 60000)).toBe(40000);
     expect(readyToAssignMins(50000, 80000)).toBe(-30000);
@@ -153,5 +189,43 @@ describe('BudgetService — Solde carry-over chaîné (FR-3, OQ-1)', () => {
     const groups: CategoryGroup[] = [{ id: 'grp1', name: 'G', position: 0, deletedAt: null }];
     const view = buildMonthBudgetView({ period: MonthPeriod.parse('2026-03'), transactions, allocations, categories, groups });
     expect(view.groups[0]!.categories[0]).toMatchObject({ balanceMins: 35000 });
+  });
+});
+describe('BudgetService — en-tête YNAB4 (Income for…, avertissement)', () => {
+  const categories: Category[] = [
+    { id: 'catThis', groupId: 'grpIncome', name: 'Income:Available this month', position: 0, deletedAt: null },
+    { id: 'catNext', groupId: 'grpIncome', name: 'Income:Available next month', position: 1, deletedAt: null },
+    { id: 'cat1', groupId: 'grp1', name: 'Obligatoire:Eau', position: 0, deletedAt: null },
+  ];
+  const groups: CategoryGroup[] = [{ id: 'grpIncome', name: 'Income', position: 0, deletedAt: null }];
+
+  it('incomeThis/NextMins : Σ par enveloppe Income du mois', () => {
+    const transactions = [
+      tx({ type: 'income', amountMins: 30000, categoryId: 'catThis', date: '2026-03-05' }),
+      tx({ type: 'income', amountMins: 377684, categoryId: 'catNext', date: '2026-02-20' }),
+      tx({ type: 'income', amountMins: 99999, categoryId: 'catNext', date: '2026-04-01' }), // hors mois
+      tx({ type: 'expense', amountMins: -5000, categoryId: 'catThis', date: '2026-03-05' }), // pas un revenu
+      tx({ type: 'income', amountMins: 70000, categoryId: null, date: '2026-03-15' }), // revenu sans enveloppe
+    ];
+    const view = buildMonthBudgetView({ period, transactions, allocations: [], categories, groups });
+    expect(view.incomeThisMins).toBe(30000);
+    expect(view.incomeNextMins).toBe(0); // catNext de MARS : aucune ligne en mars
+    expect(view.totals.incomeMins).toBe(100000); // brut = toutes les incomes du mois
+  });
+
+  it('uncategorizedCount : dépenses sans enveloppe sur comptes du budget uniquement', () => {
+    const transactions = [
+      tx({ type: 'expense', amountMins: -1000, categoryId: null, accountId: 'accOn', date: '2026-03-05' }),
+      tx({ type: 'expense', amountMins: -2000, categoryId: null, accountId: 'accOff', date: '2026-03-05' }),
+      tx({ type: 'expense', amountMins: -3000, categoryId: 'cat1', accountId: 'accOn', date: '2026-03-05' }),
+      tx({ type: 'transfer', amountMins: 0, categoryId: null, accountId: 'accOn', date: '2026-03-05' }),
+    ];
+    const withClassification = buildMonthBudgetView({
+      period, transactions, allocations: [], categories, groups,
+      classification: { onBudgetAccountIds: new Set(['accOn']), closedAccountIds: null },
+    });
+    expect(withClassification.uncategorizedCount).toBe(1);
+    const sansClassification = buildMonthBudgetView({ period, transactions, allocations: [], categories, groups });
+    expect(sansClassification.uncategorizedCount).toBe(2); // accOn + accOff (tout compte « du budget »)
   });
 });

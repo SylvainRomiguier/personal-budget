@@ -1,0 +1,8 @@
+"Account"	"Flag"	"Check Number"	"Date"	"Payee"	"Category"	"Master Category"	"Sub Category"	"Memo"	"Outflow"	"Inflow"	"Cleared"	"Running Balance"
+"Courant"			22/11/2018	"Transfer : AV1"	"Buts:Epargne"	"Buts"	"Epargne"		4000,00€	0,00€	R	0,00€
+"AV1"			22/11/2018	"Transfer : Courant"	"Buts:Epargne"	"Buts"	"Epargne"		0,00€	4000,00€	R	0,00€
+"Courant"			22/11/2018	"Transfer : AV2"	"Buts:Epargne"	"Buts"	"Epargne"		4000,00€	0,00€	R	0,00€
+"AV2"			22/11/2018	"Transfer : Courant"	"Buts:Epargne"	"Buts"	"Epargne"		0,00€	4000,00€	R	0,00€
+"Courant"			22/11/2018	"null / Transfer : AV1"	"Buts:Epargne"	"Buts"	"Epargne"		50,00€	0,00€	R	0,00€
+"AV1"			22/11/2018	"null / Transfer : Courant"	"Buts:Epargne"	"Buts"	"Epargne"		0,00€	50,00€	R	0,00€
+"Courant"			22/11/2018	"PRLV EDF"	"Buts:Alimentation"	"Buts"		""	20,00€	0,00€	R	0,00€

@@ -108,14 +108,19 @@ describe('Transactions — UC-04/05/06/11/12', () => {
     expect((await json(unknownAccount)).error.code).toBe('unknown_account');
   });
 
-  it('revenu : positif, sans enveloppe ; transfert : même compte refusé (422), destination requise', async () => {
-    const { accountId } = await seedStructure();
+  it('revenu : positif, enveloppe optionnelle mais conservée ; transfert : même compte refusé (422), destination requise', async () => {
+    const { accountId, categoryId } = await seedStructure();
     const other = await app.inject({ method: 'POST', url: '/api/accounts', payload: { name: 'Épargne' } });
     const otherId = (await json(other)).account.id;
 
-    const income = await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, date: '2026-03-01', amount_mins: 200000, type: 'income', category_id: 'ignoré' } });
+    const income = await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, date: '2026-03-01', amount_mins: 200000, type: 'income', category_id: categoryId } });
     expect(income.statusCode).toBe(201);
-    expect((await json(income)).transaction).toMatchObject({ amount_mins: 200000, category_id: null });
+    // YNAB4 conserve l'enveloppe sur les entrées catégorisées (netées dans Outflows).
+    expect((await json(income)).transaction).toMatchObject({ amount_mins: 200000, category_id: categoryId });
+
+    const incomeUnknown = await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, date: '2026-03-01', amount_mins: 100, type: 'income', category_id: 'ignoré' } });
+    expect(incomeUnknown.statusCode).toBe(422);
+    expect((await json(incomeUnknown)).error.code).toBe('unknown_category');
 
     const sameAccount = await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, transfer_account_id: accountId, date: '2026-03-01', amount_mins: 100, type: 'transfer' } });
     expect(sameAccount.statusCode).toBe(422);
@@ -190,7 +195,8 @@ describe('Transactions — UC-04/05/06/11/12', () => {
     expect(created.transaction.amount_mins).toBe(-1234);
 
     const patched = await json(await app.inject({ method: 'PATCH', url: `/api/transactions/${id}`, payload: { type: 'income' } }));
-    expect(patched.transaction).toMatchObject({ type: 'income', amount_mins: 1234, category_id: null }); // signe re-dérivé (FR-02)
+    // signe re-dérivé (FR-02) ; l'enveloppe est conservée (YNAB4 la nette dans Outflows)
+    expect(patched.transaction).toMatchObject({ type: 'income', amount_mins: 1234, category_id: categoryId });
 
     expect((await app.inject({ method: 'DELETE', url: `/api/transactions/${id}` })).statusCode).toBe(204);
     expect((await app.inject({ method: 'DELETE', url: `/api/transactions/${id}` })).statusCode).toBe(204); // idempotent

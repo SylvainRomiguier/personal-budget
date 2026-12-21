@@ -124,8 +124,8 @@ describe('SqliteTransactionRepository — filtres (FR-13)', () => {
 
   it('filtre par compte, catégorie, type, période, texte — FR-13', () => {
     seed();
-    // le filtre accountId ne matche que account_id (pas les transferts reçus) : t4 a account_id=a1
-    expect(stores.transactions.list({ accountId: 'a2' }).map((t) => t.id).sort()).toEqual(['t3']);
+    // C3 : le filtre accountId inclut les transferts dont le compte est destinataire : t4 (transfer_account_id=a2)
+    expect(stores.transactions.list({ accountId: 'a2' }).map((t) => t.id).sort()).toEqual(['t3', 't4']);
     expect(stores.transactions.list({ categoryId: 'c1' }).map((t) => t.id).sort()).toEqual(['t1', 't2']);
     expect(stores.transactions.list({ type: 'income' }).map((t) => t.id)).toEqual(['t3']);
     expect(stores.transactions.list({ from: '2026-03-10', to: '2026-03-31' }).map((t) => t.id).sort()).toEqual(['t2']);

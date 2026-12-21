@@ -50,7 +50,7 @@ export function parseFrenchMonth(text: string): string {
   return `${m[2]}-${month}`;
 }
 
-function splitCsvLine(line: string): string[] {
+export function splitCsvLine(line: string): string[] {
   // CSV tabulé avec guillemets doubles ; pas de guillemets imbriqués dans les exports YNAB4.
   const out: string[] = [];
   let field = '';

@@ -107,8 +107,9 @@ export class SqliteTransactionRepository implements TransactionRepository {
     const params: unknown[] = [];
     if (!filter.includeDeleted) where.push('deleted_at IS NULL');
     if (filter.accountId !== undefined) {
-      where.push('account_id = ?');
-      params.push(filter.accountId);
+      // C3 : le registre d'un compte montre aussi les transferts dont il est destinataire.
+      where.push('(account_id = ? OR (type = \'transfer\' AND transfer_account_id = ?))');
+      params.push(filter.accountId, filter.accountId);
     }
     if (filter.categoryId !== undefined) {
       where.push('category_id = ?');

@@ -18,8 +18,8 @@ export function createUseCases(stores: SqliteStores): UseCases {
     groups: new GroupUseCasesImpl(stores.categories),
     categories: new CategoryUseCasesImpl(stores.categories),
     transactions,
-    imports: new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, transactions),
-    budget: new BudgetUseCasesImpl(stores.transactions, stores.categories, stores.allocations),
+    imports: new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, transactions, stores.allocations),
+    budget: new BudgetUseCasesImpl(stores.transactions, stores.categories, stores.allocations, stores.accounts),
   };
 }
 
