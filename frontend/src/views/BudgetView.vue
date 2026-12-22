@@ -272,7 +272,12 @@ function incomeOf(m: string): number {
   );
 }
 
-/** Somme des dépassements (spent > budgetisé) du mois m, hors groupes masqués. */
+/**
+ * « Overspent in … » de YNAB4 : somme des soldes (SOLDE) négatifs du mois m,
+ * hors groupes masqués. N'est PAS la somme des dépassements mensuels
+ * (spent > budgété) : YNAB4 affiche -0,00 là où cette somme serait non nulle
+ * (vérifié sur l'export Budget YNAB4, oct 2016 → févr 2027).
+ */
 function overspentOf(m: string): number {
   const b = budgets.value[m];
   if (!b) return 0;
@@ -280,7 +285,7 @@ function overspentOf(m: string): number {
   for (const g of b.groups) {
     if (HIDDEN_GROUP_NAMES.has(g.name)) continue;
     for (const c of g.categories) {
-      total += Math.max(0, c.spent_mins - (allocationsOf(m)[c.category_id] ?? 0));
+      total += Math.max(0, -c.balance_mins);
     }
   }
   return total;

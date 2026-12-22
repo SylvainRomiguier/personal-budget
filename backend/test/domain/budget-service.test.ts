@@ -190,6 +190,40 @@ describe('BudgetService — Solde carry-over chaîné (FR-3, OQ-1)', () => {
     const view = buildMonthBudgetView({ period: MonthPeriod.parse('2026-03'), transactions, allocations, categories, groups });
     expect(view.groups[0]!.categories[0]).toMatchObject({ balanceMins: 35000 });
   });
+
+  it('buildMonthBudgetView : importedBalances remplace la colonne SOLDE (snapshot YNAB4)', () => {
+    const categories: Category[] = [
+      { id: 'cat1', groupId: 'grp1', name: 'Courses', position: 0, deletedAt: null },
+    ];
+    const groups: CategoryGroup[] = [{ id: 'grp1', name: 'G', position: 0, deletedAt: null }];
+    const view = buildMonthBudgetView({
+      period: MonthPeriod.parse('2026-03'),
+      transactions,
+      allocations,
+      categories,
+      groups,
+      importedBalances: new Map([['cat1', 424200]]),
+    });
+    expect(view.groups[0]!.categories[0]).toMatchObject({ balanceMins: 424200 });
+  });
+
+  it('carryOffset prolonge le carry-over au-delà de la fenêtre importée', () => {
+    const categories: Category[] = [
+      { id: 'cat1', groupId: 'grp1', name: 'Courses', position: 0, deletedAt: null },
+    ];
+    const groups: CategoryGroup[] = [{ id: 'grp1', name: 'G', position: 0, deletedAt: null }];
+    const txs = [tx({ type: 'expense', amountMins: -5000, categoryId: 'cat1', date: '2027-02-10' })];
+    const view = buildMonthBudgetView({
+      period: MonthPeriod.parse('2027-03'),
+      transactions: txs,
+      allocations: [],
+      categories,
+      groups,
+      carryOffset: new Map([['cat1', 10000]]),
+    });
+    // Chaîne calculée : -5000 ; + offset 10000 → 5000 (le carry-over continue là où YNAB4 s'arrête).
+    expect(view.groups[0]!.categories[0]).toMatchObject({ balanceMins: 5000 });
+  });
 });
 describe('BudgetService — en-tête YNAB4 (Income for…, avertissement)', () => {
   const categories: Category[] = [
@@ -199,16 +233,17 @@ describe('BudgetService — en-tête YNAB4 (Income for…, avertissement)', () =
   ];
   const groups: CategoryGroup[] = [{ id: 'grpIncome', name: 'Income', position: 0, deletedAt: null }];
 
-  it('incomeThis/NextMins : Σ par enveloppe Income du mois', () => {
+  it('incomeThis/NextMins : Σ par enveloppe Income du mois (transferts inclus, règle YNAB4)', () => {
     const transactions = [
       tx({ type: 'income', amountMins: 30000, categoryId: 'catThis', date: '2026-03-05' }),
+      tx({ type: 'transfer', amountMins: 100000, categoryId: 'catThis', date: '2026-03-06' }), // YNAB4 compte les entrées catégorisées Income même en transfert
       tx({ type: 'income', amountMins: 377684, categoryId: 'catNext', date: '2026-02-20' }),
       tx({ type: 'income', amountMins: 99999, categoryId: 'catNext', date: '2026-04-01' }), // hors mois
       tx({ type: 'expense', amountMins: -5000, categoryId: 'catThis', date: '2026-03-05' }), // pas un revenu
       tx({ type: 'income', amountMins: 70000, categoryId: null, date: '2026-03-15' }), // revenu sans enveloppe
     ];
     const view = buildMonthBudgetView({ period, transactions, allocations: [], categories, groups });
-    expect(view.incomeThisMins).toBe(30000);
+    expect(view.incomeThisMins).toBe(130000);
     expect(view.incomeNextMins).toBe(0); // catNext de MARS : aucune ligne en mars
     expect(view.totals.incomeMins).toBe(100000); // brut = toutes les incomes du mois
   });

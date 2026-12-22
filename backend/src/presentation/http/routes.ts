@@ -133,7 +133,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     return useCases.imports.importRegister(text);
   });
 
-  // --- import YNAB4 Budget (C2) : mois >= 2026-01 → budget_allocations ---
+  // --- import YNAB4 Budget (C2) : tous les mois → budget_allocations + category_balances ---
 
   app.post('/api/import/ynab4/budget', { bodyLimit: 64 * 1024 * 1024 }, async (request, reply) => {
     const body = request.body as { text?: unknown } | null;

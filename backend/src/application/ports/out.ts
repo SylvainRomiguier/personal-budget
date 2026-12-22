@@ -63,3 +63,11 @@ export interface AllocationRepository {
   /** Historique complet (tous mois) — pour la chaîne Solde carry-over (FR-3). */
   listAll(): Allocation[];
 }
+
+export interface CategoryBalanceRepository {
+  /** Remplace intégralement les soldes YNAB4 importés du mois (snapshot « Category Balance »). */
+  replaceForMonth(month: string, balances: ReadonlyArray<{ categoryId: string; balanceMins: Mins }>): void;
+  listForMonth(month: string): Array<{ categoryId: string; balanceMins: Mins }>;
+  /** Tout l'historique importé (tous mois) — pour semer le carry-over au-delà de la fenêtre exportée. */
+  listAll(): Array<{ categoryId: string; month: string; balanceMins: Mins }>;
+}
