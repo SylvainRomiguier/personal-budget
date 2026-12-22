@@ -2,7 +2,7 @@
  * Ports entrants (in) — interfaces des cas d'usage.
  * Interfaces étroites (I) : chaque couche ne dépend que de ce dont elle a besoin.
  */
-import type { Account, Allocation, Category, CategoryGroup, Transaction } from '../../domain/entities.js';
+import type { Account, Category, CategoryGroup, Transaction } from '../../domain/entities.js';
 import type { Mins, TransactionType } from '../../domain/value-objects/mins.js';
 import type { MonthBudgetView } from '../../domain/services/budget-service.js';
 import type { TransactionFilter } from './out.js';
@@ -70,13 +70,12 @@ export interface ImportBudgetSummary {
   groupsCreated: number;
   categoriesCreated: number;
   allocationsWritten: number;
-  rowsSkippedBefore2026: number;
 }
 
 export interface Ynab4ImportUseCases {
   /** Importe un export registre YNAB4 (CSV tabulé) et retourne un résumé. */
   importRegister(text: string): ImportSummary;
-  /** C2 : importe un export Budget YNAB4 (CSV tabulé), mois >= 2026-01 seulement. */
+  /** C2 : importe un export Budget YNAB4 (CSV tabulé) — tous les mois de l'historique. */
   importBudget(text: string): ImportBudgetSummary;
 }
 

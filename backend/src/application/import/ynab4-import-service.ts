@@ -11,7 +11,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Account, Transaction } from '../../domain/entities.js';
-import type { AccountRepository, AllocationRepository, CategoryRepository, ImportRepository, TransactionRepository } from '../ports/out.js';
+import type { AccountRepository, AllocationRepository, CategoryBalanceRepository, CategoryRepository, ImportRepository, TransactionRepository } from '../ports/out.js';
 import type { ImportBudgetSummary, ImportSummary, TransactionUseCases, Ynab4ImportUseCases } from '../ports/in.js';
 import { parseRegister, type RegisterRow } from './ynab4-register-parser.js';
 import { parseBudget } from './ynab4-budget-parser.js';
@@ -42,9 +42,6 @@ function fingerprint(date: string, accountId: string, signedMins: number, counte
     .digest('hex');
 }
 
-/** Premier mois budgété conservé à l'import (décision utilisateur 2026-12-21). */
-const BUDGET_KEEP_FROM_MONTH = '2026-12';
-
 export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
   private groupIdByName = new Map<string, string>();
   private categoryIdByKey = new Map<string, string>();
@@ -55,6 +52,7 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
     private readonly imports: ImportRepository,
     private readonly txUseCases: TransactionUseCases,
     private readonly allocations: AllocationRepository,
+    private readonly categoryBalances: CategoryBalanceRepository,
   ) {}
 
   /** (Re)charge les tables de nommage groupe/enveloppe depuis la persistance. */
@@ -176,7 +174,7 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
         if (!g) groups.set(gk, (g = { o: [], i: [] }));
         (row.outflowMins > 0 ? g.o : g.i).push(row);
       }
-      for (const [gk, g] of groups) {
+      for (const [, g] of groups) {
         // 1. appariement par date : sorties ↔ entrées du même jour, par ordre.
         const byDate = new Map<string, { o: RegisterRow[]; i: RegisterRow[] }>();
         const bucketOf = (r: RegisterRow) => {
@@ -188,7 +186,7 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
         for (const r of g.i) bucketOf(r).i.push(r);
         const leftoverO: RegisterRow[] = [];
         const leftoverI: RegisterRow[] = [];
-        for (const [date, b] of byDate) {
+        for (const [, b] of byDate) {
           const k = Math.min(b.o.length, b.i.length);
           for (let j = 0; j < k; j++) {
             const o = b.o[j]!;
@@ -275,35 +273,39 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
   }
 
   /**
-   * C2 — import du fichier Budget YNAB4 : tous les mois alimentent
+   * C2 — import du fichier Budget YNAB4 : TOUS les mois alimentent
    * budget_allocations (remplacement intégral par mois, transactionnel FR-15).
-   * La chaîne Solde doit démarrer au même mois que YNAB4 (2016-03).
+   * La chaîne Solde doit démarrer au même mois que YNAB4 (2016-03) : sans
+   * l'historique des mois anciens, la colonne Balance de la vue mensuelle ne
+   * recalcule pas le carry-over YNAB (décision utilisateur : importer tout).
    */
   importBudget(text: string): ImportBudgetSummary {
-    // Décision utilisateur 2026-12-21 : on ne conserve que les valeurs budgétées à
-    // partir de décembre 2026 (déc 2026, janv 2027, févr 2027) ; les mois antérieurs
-    // sont ignorés (l'historique YNAB4 n'a pas de sens pour la vue mensuelle).
-    const rows = parseBudget(text).filter((r) => r.month >= BUDGET_KEEP_FROM_MONTH);
+    const rows = parseBudget(text);
     this.initNameMaps();
     const summary: ImportBudgetSummary = {
       monthsImported: 0,
       groupsCreated: 0,
       categoriesCreated: 0,
       allocationsWritten: 0,
-      rowsSkippedBefore2026: parseBudget(text).length - rows.length,
     };
     const byMonth = new Map<string, Map<string, number>>();
+    const byMonthBal = new Map<string, Map<string, number>>();
     for (const r of rows) {
       const groupId = this.ensureGroup(r.masterCategory === '' ? 'Sans groupe' : r.masterCategory, summary);
       const categoryId = this.ensureCategory(groupId, r.category, summary);
       let byCat = byMonth.get(r.month);
       if (!byCat) byMonth.set(r.month, (byCat = new Map()));
       byCat.set(categoryId, (byCat.get(categoryId) ?? 0) + r.budgetedMins);
+      let byBal = byMonthBal.get(r.month);
+      if (!byBal) byMonthBal.set(r.month, (byBal = new Map()));
+      byBal.set(categoryId, (byBal.get(categoryId) ?? 0) + r.balanceMins);
     }
     for (const [month, byCat] of byMonth) {
       this.allocations.replaceForMonth(month, [...byCat].map(([categoryId, allocatedMins]) => ({ categoryId, allocatedMins })));
       summary.monthsImported++;
       summary.allocationsWritten += byCat.size;
+      const byBal = byMonthBal.get(month);
+      if (byBal) this.categoryBalances.replaceForMonth(month, [...byBal].map(([categoryId, balanceMins]) => ({ categoryId, balanceMins })));
     }
     return summary;
   }

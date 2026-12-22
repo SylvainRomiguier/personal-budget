@@ -108,4 +108,21 @@ ALTER TABLE imported_transactions_v5 RENAME TO imported_transactions;
 CREATE INDEX idx_imported_fingerprint ON imported_transactions(fingerprint);
 `;
 
-export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE];
+/**
+ * v6 : snapshot de la colonne « Category Balance » de l'export Budget YNAB4.
+ * Décision utilisateur : la colonne SOLDE de l'app affiche exactement la valeur
+ * importée pour les mois couverts par l'export (YNAB4 contient des artefacts
+ * historiques — resets de solde 2016-2019 — non dérivables des transactions).
+ * Les mois hors export retombent sur la chaîne carry-over calculée.
+ */
+export const MIGRATIONS_006_CATEGORY_BALANCES = `
+CREATE TABLE category_balances (
+  id           TEXT PRIMARY KEY,
+  category_id  TEXT NOT NULL REFERENCES categories(id),
+  month        TEXT NOT NULL,
+  balance_mins INTEGER NOT NULL,
+  UNIQUE(category_id, month)
+);
+`;
+
+export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE, MIGRATIONS_006_CATEGORY_BALANCES];

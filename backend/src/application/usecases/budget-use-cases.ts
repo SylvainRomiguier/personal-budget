@@ -1,12 +1,12 @@
 /**
  * Cas d'usage — budget mensuel (UC-07, UC-08, UC-09).
  */
-import type { Allocation } from '../../domain/entities.js';
 import { InvalidInputError, NotFoundError } from '../../domain/errors.js';
 import { isMins, type Mins } from '../../domain/value-objects/mins.js';
 import { MonthPeriod } from '../../domain/value-objects/month-period.js';
 import {
   buildMonthBudgetView,
+  carryoverBalanceMins,
   monthIncomeMins,
   readyToAssignMins,
   type MonthBudgetView,
@@ -14,6 +14,7 @@ import {
 import type {
   AccountRepository,
   AllocationRepository,
+  CategoryBalanceRepository,
   CategoryRepository,
   TransactionRepository,
 } from '../ports/out.js';
@@ -25,6 +26,7 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     private readonly categories: CategoryRepository,
     private readonly allocations: AllocationRepository,
     private readonly accounts: AccountRepository,
+    private readonly categoryBalances: CategoryBalanceRepository,
   ) {}
 
   monthBudget(month: string): MonthBudgetView {
@@ -35,13 +37,44 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     const all = this.accounts.list({ includeClosed: true });
     const onBudget = new Set(all.filter((a) => a.onBudget).map((a) => a.id));
     const closed = new Set(all.filter((a) => a.closedAt !== null).map((a) => a.id));
+    // Colonne SOLDE = snapshot YNAB4 importé quand disponible (décision utilisateur),
+    // sinon repli sur la chaîne carry-over calculée (mois hors export).
+    const importedBalances = new Map(
+      this.categoryBalances.listForMonth(period.key).map((b) => [b.categoryId, b.balanceMins]),
+    );
+    const allTransactions = this.transactions.list({});
+    const allAllocations = this.allocations.listAll();
+    // Mois postérieurs à la fenêtre exportée : on prolonge le carry-over depuis le
+    // solde YNAB4 du dernier mois importé (offset = importé − calculé au dernier
+    // mois importé), afin que la colonne SOLDE continue là où YNAB4 s'arrête.
+    const allBalances = this.categoryBalances.listAll();
+    let latestImported: string | null = null;
+    for (const b of allBalances) {
+      if (latestImported === null || b.month > latestImported) latestImported = b.month;
+    }
+    let carryOffset: Map<string, Mins> | undefined;
+    if (latestImported !== null && latestImported < period.key) {
+      const computedLatest = carryoverBalanceMins(
+        allTransactions,
+        allAllocations,
+        latestImported,
+        { onBudgetAccountIds: onBudget, closedAccountIds: closed },
+      );
+      carryOffset = new Map();
+      for (const b of allBalances) {
+        if (b.month !== latestImported) continue;
+        carryOffset.set(b.categoryId, b.balanceMins - (computedLatest.get(b.categoryId) ?? 0));
+      }
+    }
     return buildMonthBudgetView({
       period,
-      transactions: this.transactions.list({}),
-      allocations: this.allocations.listAll(),
+      transactions: allTransactions,
+      allocations: allAllocations,
       categories: this.categories.listCategories({ includeDeleted: true }),
       groups: this.categories.listGroups({ includeDeleted:true }),
       classification: { onBudgetAccountIds: onBudget, closedAccountIds: closed },
+      importedBalances,
+      carryOffset,
     });
   }
 

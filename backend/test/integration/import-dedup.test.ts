@@ -20,7 +20,7 @@ beforeEach(() => {
   process.env.YNAB4_ON_BUDGET_ACCOUNTS = 'Courant';
   stores = createSqliteStores(':memory:');
   const useCases = createUseCases(stores);
-  importService = new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, useCases.transactions, stores.allocations);
+  importService = new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, useCases.transactions, stores.allocations, stores.categoryBalances);
 });
 
 function balanceOf(name: string): number {

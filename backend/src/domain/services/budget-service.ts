@@ -189,6 +189,19 @@ export interface MonthBudgetInput {
   groups: readonly CategoryGroup[];
   /** Classification des comptes pour la règle Outflows YNAB4. */
   classification?: SpentClassification | null;
+  /**
+   * Soldes YNAB4 importés (colonne « Category Balance » de l'export Budget) par
+   * enveloppe. Quand présent, la colonne SOLDE affiche ces valeurs à l'identique
+   * (décision utilisateur) ; sinon repli sur la chaîne carry-over calculée.
+   */
+  importedBalances?: Map<string, Mins> | null;
+  /**
+   * Décalage par enveloppe pour prolonger le carry-over YNAB4 au-delà du dernier
+   * mois importé : balance(m) = chaîne calculée(m) + offset. Utilisé pour les mois
+   * postérieurs à la fenêtre exportée, afin que la colonne SOLDE continue depuis
+   * le solde YNAB4 du dernier mois importé (résets historiques inclus).
+   */
+  carryOffset?: Map<string, Mins> | null;
 }
 
 /**
@@ -222,7 +235,7 @@ export function buildMonthBudgetView(input: MonthBudgetInput): MonthBudgetView {
       allocatedMins: allocated.get(c.id) ?? 0,
       spentMins: spent.get(c.id) ?? 0,
       remainingMins: (allocated.get(c.id) ?? 0) - (spent.get(c.id) ?? 0),
-      balanceMins: balance.get(c.id) ?? 0,
+      balanceMins: input.importedBalances?.get(c.id) ?? (balance.get(c.id) ?? 0) + (input.carryOffset?.get(c.id) ?? 0),
       deleted: isDeleted,
     };
     const list = byGroup.get(c.groupId) ?? [];
@@ -265,7 +278,14 @@ export function buildMonthBudgetView(input: MonthBudgetInput): MonthBudgetView {
 const INCOME_THIS_ENV = 'Income:Available this month';
 const INCOME_NEXT_ENV = 'Income:Available next month';
 
-/** Σ des revenus catégorisés dans chaque enveloppe Income, pour le mois donné. */
+/**
+ * Σ des revenus catégorisés dans chaque enveloppe Income, pour le mois donné.
+ * Règle YNAB4 vérifiée sur l'export : « Income for [M] » compte TOUTES les lignes
+ * ENTRANTES catégorisées dans une enveloppe Income, y compris les transferts entre
+ * comptes (ex. Livret A → compte courant catégorisé « Available this month »). Notre
+ * modèle fusionne chaque paire miroire en un seul mouvement de type « transfer » en
+ * conservant le côté catégorisé : ces lignes comptent donc aussi comme revenu.
+ */
 function envelopeIncomeMins(
   transactions: readonly Transaction[],
   period: MonthPeriod,
@@ -277,7 +297,7 @@ function envelopeIncomeMins(
   let incomeThisMins: Mins = 0;
   let incomeNextMins: Mins = 0;
   for (const t of transactions) {
-    if (t.deletedAt !== null || t.type !== 'income' || !period.contains(t.date)) continue;
+    if (t.deletedAt !== null || t.type === 'expense' || !period.contains(t.date)) continue;
     if (t.categoryId !== null && t.categoryId === thisId) incomeThisMins += t.amountMins;
     else if (t.categoryId !== null && t.categoryId === nextId) incomeNextMins += t.amountMins;
   }

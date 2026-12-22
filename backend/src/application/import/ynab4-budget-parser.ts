@@ -10,6 +10,7 @@ export interface BudgetRow {
   category: string; // enveloppe (« Groupe:Enveloppe », comme la colonne Category du registre)
   masterCategory: string; // groupe YNAB4
   budgetedMins: number; // montant budgété, centimes entiers (signé : YNAB4 peut être négatif)
+  balanceMins: number; // colonne « Category Balance » de YNAB4 (snapshot, centimes signés)
 }
 
 export function parseBudget(text: string): BudgetRow[] {
@@ -26,6 +27,8 @@ export function parseBudget(text: string): BudgetRow[] {
   const cCategory = col('Category');
   const cMaster = col('Master Category');
   const cBudgeted = col('Budgeted');
+  // Colonne optionnelle : les exports sans « Category Balance » retombent sur 0.
+  const cBalance = header.indexOf('Category Balance');
 
   return lines.slice(1).map((line) => {
     const f = splitCsvLine(line);
@@ -34,6 +37,7 @@ export function parseBudget(text: string): BudgetRow[] {
       category: (f[cCategory] ?? '').trim(),
       masterCategory: (f[cMaster] ?? '').trim(),
       budgetedMins: parseFrenchMoney(f[cBudgeted] ?? ''),
+      balanceMins: cBalance === -1 ? 0 : parseFrenchMoney(f[cBalance] ?? ''),
     };
   });
 }
