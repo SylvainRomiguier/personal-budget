@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatMins, parseAmountInput } from '../src/utils/money.js';
+import { formatMins, formatMinsDash, parseAmountInput } from '../src/utils/money.js';
 
 describe('formatMins — formatage monétaire entier (FR-01)', () => {
   const norm = (s: string) => s.replace(/[\u202f\u00a0\u2009 ]/g, ' ');
@@ -16,6 +16,27 @@ describe('formatMins — formatage monétaire entier (FR-01)', () => {
   it('refuse les non-entiers (aucun flottant)', () => {
     expect(() => formatMins(12.34)).toThrow(TypeError);
     expect(() => formatMins(NaN)).toThrow(TypeError);
+  });
+});
+
+describe('formatMinsDash — zéro affiché « - » (UX-B5, lisibilité de la grille)', () => {
+  const norm = (s: string) => s.replace(/[\u202f\u00a0\u2009 ]/g, ' ');
+
+  it('affiche « - » pour un montant nul', () => {
+    expect(formatMinsDash(0)).toBe('-');
+    expect(formatMinsDash(-0)).toBe('-');
+  });
+
+  it('identique à formatMins pour les valeurs non nulles', () => {
+    expect(norm(formatMinsDash(5))).toBe(norm(formatMins(5)));
+    expect(norm(formatMinsDash(1234))).toBe(norm(formatMins(1234)));
+    expect(norm(formatMinsDash(-1234))).toBe(norm(formatMins(-1234)));
+    expect(norm(formatMinsDash(100000))).toBe(norm(formatMins(100000)));
+  });
+
+  it('refuse les non-entiers (aucun flottant, comme formatMins)', () => {
+    expect(() => formatMinsDash(12.34)).toThrow(TypeError);
+    expect(() => formatMinsDash(NaN)).toThrow(TypeError);
   });
 });
 

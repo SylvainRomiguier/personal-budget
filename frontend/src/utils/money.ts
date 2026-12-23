@@ -14,6 +14,14 @@ export function formatMins(mins: number): string {
   return `${negative ? '-' : ''}${wholeStr},${cents} €`;
 }
 
+/** formatMins avec `-` pour zéro (lisibilité de la grille, UX-B5). */
+export function formatMinsDash(mins: number): string {
+  if (!Number.isInteger(mins)) {
+    throw new TypeError(`formatMinsDash attend un entier (reçu : ${mins})`);
+  }
+  return mins === 0 ? '-' : formatMins(mins);
+}
+
 /**
  * Analyse une saisie utilisateur en centimes entiers, sans flottant.
  * Accepte "12", "12,34", "12.34", "-12,34" ; rejette le reste.
