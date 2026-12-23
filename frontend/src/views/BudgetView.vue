@@ -711,8 +711,14 @@ onMounted(() => {
 .carry { margin-left: 6px; }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .rta.negative { color: var(--danger); font-weight: 700; }
-/* Saisie des montants : cellule transparente au repos, bordure au survol, anneau au focus. */
-.ynab-grid td.num input.num { width: 100%; padding: 4px 6px; border-color: transparent; background: transparent; }
+/* UX-B2 : densité « dense data table » — lignes ~28 px (guide uxatom : 28 px compact,
+   jamais sous 24 px). Surchage local à .ynab-grid uniquement ; le style global
+   d'App.vue (th, td { padding: 8px 10px }) n'est pas modifié. */
+.ynab-grid td,
+.ynab-grid th { padding-top: 4px; padding-bottom: 4px; }
+/* Saisie des montants : cellule transparente au repos, bordure au survol, anneau au focus.
+   UX-B2 : taille de police uniforme avec les autres cellules du corps (herit 1 rem). */
+.ynab-grid td.num input.num { width: 100%; padding: 2px 6px; font-size: inherit; border-color: transparent; background: transparent; }
 .ynab-grid td.num input.num:hover { border-color: var(--border); background: var(--card); }
 .ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* CR-5 FR-16 : pastilles de solde (toujours visibles, même en colonne ciblée), zéros atténués. */
