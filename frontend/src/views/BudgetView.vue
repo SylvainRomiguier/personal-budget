@@ -5,7 +5,7 @@ import { api } from '../api/client.js';
 import IconAction from '../components/IconAction.vue';
 import AppModal from '../components/AppModal.vue';
 import AppAlerts from '../components/AppAlerts.vue';
-import { formatMins, parseAmountInput, totalAllocated, type Allocations } from '../utils/money.js';
+import { formatMins, formatMinsDash, parseAmountInput, totalAllocated, type Allocations } from '../utils/money.js';
 import { shiftMonth, monthLabel, shortMonthLabel } from '../utils/dates.js';
 import type { MonthBudget } from '../api/types.js';
 
@@ -362,7 +362,8 @@ function inputKey(m: string, categoryId: string): string {
 function displayValue(m: string, categoryId: string): string {
   const key = inputKey(m, categoryId);
   if (typingKey.value === key) return typingText.value[key] ?? '';
-  return formatMins(allocationsOf(m)[categoryId] ?? 0).replace(' €', '');
+  // UX-B5 : zéro affiché « - » dans le corps de la grille ; le « € » est retiré (cellule d'entrée).
+  return formatMinsDash(allocationsOf(m)[categoryId] ?? 0).replace(' €', '');
 }
 
 function onBudgetInput(m: string, categoryId: string, text: string): void {
@@ -554,9 +555,9 @@ onMounted(() => {
                 <button v-else type="button" class="label-link" @click="startEditGroup(r.group.group_id, r.group.name)">{{ r.group.name }}</button>
               </td>
               <template v-for="m in months" :key="`g-${r.group.group_id}-${m}`">
-                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).budgeted), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(groupTotalsOf(r.group.group_id, m).budgeted) }}</strong></td>
-                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).spent), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(-groupTotalsOf(r.group.group_id, m).spent) }}</strong></td>
-                <td class="num" :class="[balanceClass(groupTotalsOf(r.group.group_id, m).balance), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(groupTotalsOf(r.group.group_id, m).balance) }}</strong></td>
+                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).budgeted), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMinsDash(groupTotalsOf(r.group.group_id, m).budgeted) }}</strong></td>
+                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).spent), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMinsDash(-groupTotalsOf(r.group.group_id, m).spent) }}</strong></td>
+                <td class="num" :class="[balanceClass(groupTotalsOf(r.group.group_id, m).balance), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMinsDash(groupTotalsOf(r.group.group_id, m).balance) }}</strong></td>
               </template>
             </tr>
             <template v-if="!isCollapsedGroup(r.group)">
@@ -583,9 +584,9 @@ onMounted(() => {
                       @blur="onBudgetBlur(m, c.category_id)"
                     />
                   </td>
-                  <td class="num" :class="[amountClass(catIndex[m]![c.category_id]?.spent_mins ?? 0), { 'focused-col': m === focusedMonth }]">{{ formatMins(-(catIndex[m]![c.category_id]?.spent_mins ?? 0)) }}</td>
+                  <td class="num" :class="[amountClass(catIndex[m]![c.category_id]?.spent_mins ?? 0), { 'focused-col': m === focusedMonth }]">{{ formatMinsDash(-(catIndex[m]![c.category_id]?.spent_mins ?? 0)) }}</td>
                   <td class="num" :class="[balanceClass(catIndex[m]![c.category_id]?.balance_mins ?? 0), { 'focused-col': m === focusedMonth }]">
-                    {{ formatMins(catIndex[m]![c.category_id]?.balance_mins ?? 0) }}
+                    {{ formatMinsDash(catIndex[m]![c.category_id]?.balance_mins ?? 0) }}
                   </td>
                 </template>
               </tr>

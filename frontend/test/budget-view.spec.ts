@@ -111,6 +111,24 @@ beforeEach(() => {
 });
 
 describe('BudgetView — grille YNAB glissante (13 mois)', () => {
+  it('les montants nuls du corps affichent « - » (UX-B5) : Budgetisé, Dépenses, Solde, lignes de groupe', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {}); // tout à 0
+    const wrapper = await mountView();
+    // input Budgetisé : « - » au repos (pas « 0,00 »)
+    const input = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
+    expect((input.element as HTMLInputElement).value).toBe('-');
+    // ligne d'enveloppe : Dépenses et Solde du mois ciblé (1ʳᵉ colonne de mois) en « - »
+    const catRow = wrapper.findAll('tbody tr')[1]!; // première ligne d'enveloppe
+    const nums = catRow.findAll('td.num');
+    expect(nums[1]!.text()).toBe('-'); // Dépenses CURRENT
+    expect(nums[2]!.text()).toBe('-'); // Solde CURRENT
+    // ligne de groupe : les trois colonnes du mois ciblé en « - »
+    const groupRow = wrapper.find('tbody tr.group-row');
+    expect(groupRow.findAll('td.num').slice(0, 3).map((td) => td.text())).toEqual(['-', '-', '-']);
+    // les synthèses d'en-tête de mois gardent les valeurs exactes (0,00 €)
+    expect(wrapper.text()).toContain(formatMins(0));
+  });
+
   it('affiche 13 colonnes mois avec en-têtes français Budgetisé/Dépenses/Solde', async () => {
     const wrapper = await mountView();
     expect(wrapper.findAll('.month-label')).toHaveLength(13);
@@ -197,7 +215,7 @@ describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
     expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
     expect(api.setAllocations).not.toHaveBeenCalled();
     const untouched = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
-    expect((untouched.element as HTMLInputElement).value).toBe('0,00');
+    expect((untouched.element as HTMLInputElement).value).toBe('-'); // UX-B5 : zéro → « - »
 
     // Confirmer : buffer prérempli et PUT immédiat (plus de bouton « Enregistrer »)
     await wrapper.find(carry).trigger('click');
@@ -273,7 +291,7 @@ describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
     expect(wrapper.find('.alert.info').text()).toContain('Aucune allocation le mois précédent');
     expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
     const input = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
-    expect((input.element as HTMLInputElement).value).toBe('0,00');
+    expect((input.element as HTMLInputElement).value).toBe('-'); // UX-B5 : zéro → « - »
   });
 });
 
@@ -406,7 +424,7 @@ describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', 
     expect(wrapper.text()).toContain(formatMins(100000));
   });
 
-  it('une frappe invalide retombe sur 0,00 au blur (grammaire FR-1)', async () => {
+  it('une frappe invalide retombe sur « - » au blur (UX-B5, grammaire FR-1)', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();
     const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
@@ -414,7 +432,7 @@ describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', 
     (input.element as HTMLInputElement).value = '12,345';
     await input.trigger('input');
     await wrapper.find(sel).trigger('blur');
-    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(formatMins(0).replace(' €', ''));
+    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe('-');
   });
 });
 
