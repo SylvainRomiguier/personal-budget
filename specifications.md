@@ -189,7 +189,10 @@ planifié U6 (voir §7).
 - **v5** : rescopage de la déduplication des imports (`imported_transactions` recréée,
   index `fingerprint`).
 - **v6** : `category_balances` (snapshot de la colonne « Category Balance » de l'export
-  Budget YNAB4 ; le solde affiché = valeur importée pour les mois couverts).
+  Budget YNAB4. Règle d'affichage de la colonne SOLDE : les mois **passés** (< mois
+  courant) affichent le snapshot importé tel quel ; le mois courant et au-delà utilisent
+  la chaîne carry-over calculée, prolongée depuis le dernier mois snapshot — un export
+  YNAB4 peut contenir des mois futurs planifiés, ils sont ignorés pour l'affichage).
 - **v7** : `accounts.bank_id` + `transactions.source` (import d'un relevé bancaire LCL
   et réconciliation — voir §9).
 

@@ -20,6 +20,12 @@ import type {
 } from '../ports/out.js';
 import type { BudgetUseCases } from '../ports/in.js';
 
+/** Mois civil courant (YYYY-MM, fuseau local) — borne « passé vs courant/future » par défaut. */
+function systemCurrentMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export class BudgetUseCasesImpl implements BudgetUseCases {
   constructor(
     private readonly transactions: TransactionRepository,
@@ -27,6 +33,8 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     private readonly allocations: AllocationRepository,
     private readonly accounts: AccountRepository,
     private readonly categoryBalances: CategoryBalanceRepository,
+    /** Mois courant (injectable pour les tests) ; défaut : horloge système. */
+    private readonly nowMonth: () => string = systemCurrentMonth,
   ) {}
 
   monthBudget(month: string): MonthBudgetView {
@@ -37,33 +45,39 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     const all = this.accounts.list({ includeClosed: true });
     const onBudget = new Set(all.filter((a) => a.onBudget).map((a) => a.id));
     const closed = new Set(all.filter((a) => a.closedAt !== null).map((a) => a.id));
-    // Colonne SOLDE = snapshot YNAB4 importé quand disponible (décision utilisateur),
-    // sinon repli sur la chaîne carry-over calculée (mois hors export).
-    const importedBalances = new Map(
-      this.categoryBalances.listForMonth(period.key).map((b) => [b.categoryId, b.balanceMins]),
-    );
+    // Colonne SOLDE (règle utilisateur) : le snapshot YNAB4 importé est utilisé
+    // tel quel pour les mois PASSÉS uniquement (< mois courant). Le mois courant
+    // et au-delà utilisent la chaîne carry-over calculée, prolongée depuis le
+    // dernier mois snapshot (dernier mois importé strictement avant le mois
+    // courant) : balance(m) = chaîne(m) + (importé(anchor) − chaîne(anchor)).
+    // Un export YNAB4 peut contenir des mois futurs planifiés : ils sont ignorés
+    // pour l'affichage (le calcul prend le relais dès le mois courant).
+    const currentKey = this.nowMonth();
+    const isPast = period.key < currentKey;
+    const importedBalances = isPast
+      ? new Map(this.categoryBalances.listForMonth(period.key).map((b) => [b.categoryId, b.balanceMins]))
+      : undefined;
     const allTransactions = this.transactions.list({});
     const allAllocations = this.allocations.listAll();
-    // Mois postérieurs à la fenêtre exportée : on prolonge le carry-over depuis le
-    // solde YNAB4 du dernier mois importé (offset = importé − calculé au dernier
-    // mois importé), afin que la colonne SOLDE continue là où YNAB4 s'arrête.
     const allBalances = this.categoryBalances.listAll();
-    let latestImported: string | null = null;
+    // Anchor = dernier mois importé strictement avant le mois courant (dernier mois
+    // dont le snapshot YNAB4 fait foi).
+    let anchor: string | null = null;
     for (const b of allBalances) {
-      if (latestImported === null || b.month > latestImported) latestImported = b.month;
+      if (b.month < currentKey && (anchor === null || b.month > anchor)) anchor = b.month;
     }
     let carryOffset: Map<string, Mins> | undefined;
-    if (latestImported !== null && latestImported < period.key) {
-      const computedLatest = carryoverBalanceMins(
+    if (!isPast && anchor !== null) {
+      const computedAnchor = carryoverBalanceMins(
         allTransactions,
         allAllocations,
-        latestImported,
+        anchor,
         { onBudgetAccountIds: onBudget, closedAccountIds: closed },
       );
       carryOffset = new Map();
       for (const b of allBalances) {
-        if (b.month !== latestImported) continue;
-        carryOffset.set(b.categoryId, b.balanceMins - (computedLatest.get(b.categoryId) ?? 0));
+        if (b.month !== anchor) continue;
+        carryOffset.set(b.categoryId, b.balanceMins - (computedAnchor.get(b.categoryId) ?? 0));
       }
     }
     return buildMonthBudgetView({
