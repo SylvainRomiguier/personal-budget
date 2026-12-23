@@ -111,6 +111,24 @@ beforeEach(() => {
 });
 
 describe('BudgetView — grille YNAB glissante (13 mois)', () => {
+  it('les montants nuls du corps affichent « - » (UX-B5) : Budgetisé, Dépenses, Solde, lignes de groupe', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {}); // tout à 0
+    const wrapper = await mountView();
+    // input Budgetisé : « - » au repos (pas « 0,00 »)
+    const input = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
+    expect((input.element as HTMLInputElement).value).toBe('-');
+    // ligne d'enveloppe : Dépenses et Solde du mois ciblé (1ʳᵉ colonne de mois) en « - »
+    const catRow = wrapper.findAll('tbody tr')[1]!; // première ligne d'enveloppe
+    const nums = catRow.findAll('td.num');
+    expect(nums[1]!.text()).toBe('-'); // Dépenses CURRENT
+    expect(nums[2]!.text()).toBe('-'); // Solde CURRENT
+    // ligne de groupe : les trois colonnes du mois ciblé en « - »
+    const groupRow = wrapper.find('tbody tr.group-row');
+    expect(groupRow.findAll('td.num').slice(0, 3).map((td) => td.text())).toEqual(['-', '-', '-']);
+    // les synthèses d'en-tête de mois gardent les valeurs exactes (0,00 €)
+    expect(wrapper.text()).toContain(formatMins(0));
+  });
+
   it('affiche 13 colonnes mois avec en-têtes français Budgetisé/Dépenses/Solde', async () => {
     const wrapper = await mountView();
     expect(wrapper.findAll('.month-label')).toHaveLength(13);
@@ -132,12 +150,12 @@ describe('BudgetView — grille YNAB glissante (13 mois)', () => {
     expect(text).toContain(formatMins(25000)); // Solde chaîné
   });
 
-  it('la ligne « Overspent in … » suit les soldes négatifs (YNAB4), pas spent−alloué', async () => {
+  it('la ligne « Sur-dépensé en … » suit les soldes négatifs (YNAB4), pas spent−alloué', async () => {
     // spent > allocated mais soldes à 0 : YNAB4 affiche -0,00 (pas le dépassement mensuel).
     monthData[PREV] = withAllocations(PREV, { cat1: 10000 }, { cat1: 50000 });
     monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();
-    const line = wrapper.findAll('.hdr-line').find((l) => l.text().includes('Overspent in'));
+    const line = wrapper.findAll('.hdr-line').find((l) => l.text().includes('Sur-dépensé en'));
     expect(line).toBeDefined();
     expect(line!.text()).toContain(formatMins(0));
     expect(line!.text()).not.toContain(formatMins(-40000));
@@ -145,8 +163,27 @@ describe('BudgetView — grille YNAB glissante (13 mois)', () => {
     // Un solde négatif donne un « overspent » négatif (somme des soldes négatifs).
     monthData[PREV] = withAllocations(PREV, {}, {}, { cat1: -30000 });
     const wrapper2 = await mountView();
-    const line2 = wrapper2.findAll('.hdr-line').find((l) => l.text().includes('Overspent in'));
+    const line2 = wrapper2.findAll('.hdr-line').find((l) => l.text().includes('Sur-dépensé en'));
     expect(line2!.text()).toContain(formatMins(-30000));
+  });
+
+  it('en-têtes de mois 100 % français (UX-B1) : plus aucune chaîne anglaise visible', async () => {
+    // Revenus positifs sur M−1 → report cumulatif positif (« Disponible à budgéter »)
+    // et mois suivants à charge négative (« Sur-budgeté en … »).
+    monthData[PREV] = withAllocations(PREV, { cat1: 5000 });
+    monthData[PREV].income_this_mins = 50000;
+    monthData[CURRENT] = withAllocations(CURRENT, { cat1: 10000 });
+    const wrapper = await mountView();
+    const text = wrapper.text();
+    expect(text).toContain('Non budgété en');
+    expect(text).toContain('Sur-budgeté en');
+    expect(text).toContain('Sur-dépensé en');
+    expect(text).toContain('Revenus de');
+    expect(text).toContain('Budgété en');
+    expect(text).toContain('Disponible à budgéter');
+    for (const en of ['Overbudgeted', 'Not Budgeted', 'Overspent', 'Income for', 'Budgeted in', 'Available to Budget']) {
+      expect(text).not.toContain(en);
+    }
   });
 
   it('alerte visuellement quand le RTA d\'un mois est négatif (sans blocage)', async () => {
@@ -178,7 +215,7 @@ describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
     expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
     expect(api.setAllocations).not.toHaveBeenCalled();
     const untouched = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
-    expect((untouched.element as HTMLInputElement).value).toBe('0,00');
+    expect((untouched.element as HTMLInputElement).value).toBe('-'); // UX-B5 : zéro → « - »
 
     // Confirmer : buffer prérempli et PUT immédiat (plus de bouton « Enregistrer »)
     await wrapper.find(carry).trigger('click');
@@ -254,7 +291,7 @@ describe('BudgetView — carry-over du mois précédent (FR-4/CR-2)', () => {
     expect(wrapper.find('.alert.info').text()).toContain('Aucune allocation le mois précédent');
     expect(wrapper.find('.modal-backdrop').exists()).toBe(false);
     const input = wrapper.find(`input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`);
-    expect((input.element as HTMLInputElement).value).toBe('0,00');
+    expect((input.element as HTMLInputElement).value).toBe('-'); // UX-B5 : zéro → « - »
   });
 });
 
@@ -387,7 +424,39 @@ describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', 
     expect(wrapper.text()).toContain(formatMins(100000));
   });
 
-  it('une frappe invalide retombe sur 0,00 au blur (grammaire FR-1)', async () => {
+  it('Entrée valide la saisie Budgetisé : normalisation + persistance du mois (UX-B4)', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    const input = wrapper.find(sel);
+    // Le mock reflète la persistance (pattern de la suite « réactivité ») : après
+    // persistMonth, le rechargement du mois rend la valeur normalisée, pas l'ancien snapshot.
+    vi.mocked(api.setAllocations).mockImplementationOnce(
+      async (m: string, allocations: Array<{ category_id: string; allocated_mins: number }>) => {
+        monthData[m] = withAllocations(
+          m,
+          Object.fromEntries(allocations.map((a) => [a.category_id, a.allocated_mins])),
+        );
+        return null as never;
+      },
+    );
+    (input.element as HTMLInputElement).value = '100';
+    await input.trigger('input');
+    await input.trigger('keyup.enter');
+    await flushPromises();
+    // persistance immédiate, comme au blur (CR-2 FR-8)
+    expect(api.setAllocations).toHaveBeenCalledTimes(1);
+    const [month, allocations] = vi.mocked(api.setAllocations).mock.calls[0]!;
+    expect(month).toBe(CURRENT);
+    expect(allocations).toEqual([
+      { category_id: 'cat1', allocated_mins: 10000 },
+      { category_id: 'cat2', allocated_mins: 0 },
+    ]);
+    // valeur normalisée après Entrée (même rendu qu'au blur)
+    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe('100,00');
+  });
+
+  it('une frappe invalide retombe sur « - » au blur (UX-B5, grammaire FR-1)', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();
     const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
@@ -395,11 +464,11 @@ describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', 
     (input.element as HTMLInputElement).value = '12,345';
     await input.trigger('input');
     await wrapper.find(sel).trigger('blur');
-    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe(formatMins(0).replace(' €', ''));
+    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe('-');
   });
 });
 
-describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajout, TOTAL', () => {
+describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajout', () => {
   it('la recherche filtre les lignes d\'enveloppes par label', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, { cat1: 1000 });
     const wrapper = await mountView();
@@ -478,13 +547,11 @@ describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajo
     expect(api.createCategory).toHaveBeenCalledWith({ group_id: 'grp2', name: 'Essence' });
   });
 
-  it('affiche une ligne TOTAL en pied de grille avec les sommes par colonne', async () => {
+  it('n\'affiche plus de ligne TOTAL en pied de grille (UX-B3)', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, { cat1: 40000 }, { cat1: 15000 });
     const wrapper = await mountView();
-    const foot = wrapper.find('tfoot .totals-row');
-    expect(foot.exists()).toBe(true);
-    expect(foot.text()).toContain(formatMins(40000));
-    expect(foot.text()).toContain(formatMins(-15000));
+    expect(wrapper.find('tfoot').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('TOTAL');
   });
 });
 

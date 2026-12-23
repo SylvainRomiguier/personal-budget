@@ -5,7 +5,7 @@ import { api } from '../api/client.js';
 import IconAction from '../components/IconAction.vue';
 import AppModal from '../components/AppModal.vue';
 import AppAlerts from '../components/AppAlerts.vue';
-import { formatMins, parseAmountInput, totalAllocated, type Allocations } from '../utils/money.js';
+import { formatMins, formatMinsDash, parseAmountInput, totalAllocated, type Allocations } from '../utils/money.js';
 import { shiftMonth, monthLabel, shortMonthLabel } from '../utils/dates.js';
 import type { MonthBudget } from '../api/types.js';
 
@@ -63,8 +63,8 @@ const catIndex = computed(() => {
 async function loadWindow(): Promise<void> {
   try {
     // Les deux mois précédant la fenêtre sont chargés aussi : la ligne d'en-tête
-    // « … in [M−1] » de la première colonne affichée a besoin de M−1, et son terme
-    // « Income for [M−1] » (= this(M−1) + next(M−2)) a besoin de M−2.
+    // « … en [M−1] » de la première colonne affichée a besoin de M−1, et son terme
+    // « Revenus de [M−1] » (= this(M−1) + next(M−2)) a besoin de M−2.
     const keys = [...months.value, shiftMonth(windowStart.value, -1), shiftMonth(windowStart.value, -2)];
     const results = await Promise.all(keys.map((m) => api.getBudget(m)));
     const nextBudgets: Record<string, MonthBudget> = {};
@@ -123,7 +123,7 @@ const collapsed = ref<Record<string, boolean>>({});
 
 /**
  * Groupes JAMAIS affichés dans la colonne Enveloppes (décision utilisateur 2026-12-21) :
- * « Income » remonte dans l'en-tête de mois (« Income for … ») et « Uncategorized
+ * « Income » remonte dans l'en-tête de mois (« Revenus de … ») et « Uncategorized
  * Transactions » ne sert qu'à l'avertissement de transactions à catégoriser.
  */
 const HIDDEN_GROUP_NAMES = new Set(['Income', 'Uncategorized Transactions']);
@@ -261,7 +261,7 @@ function rtaOf(m: string): number {
 }
 
 /**
- * Revenus « façon YNAB4 » du mois M — ligne « Income for … » de l'en-tête :
+ * Revenus « façon YNAB4 » du mois M — ligne « Revenus de … » de l'en-tête :
  * Σ(enveloppe « Available this month » de M) + Σ(enveloppe « Available next month »
  * de M−1) : c'est ainsi que YNAB4 déplace les revenus d'un mois à l'autre.
  */
@@ -273,7 +273,7 @@ function incomeOf(m: string): number {
 }
 
 /**
- * « Overspent in … » de YNAB4 : somme des soldes (SOLDE) négatifs du mois m,
+ * « Sur-dépensé en … » de YNAB4 : somme des soldes (SOLDE) négatifs du mois m,
  * hors groupes masqués. N'est PAS la somme des dépassements mensuels
  * (spent > budgété) : YNAB4 affiche -0,00 là où cette somme serait non nulle
  * (vérifié sur l'export Budget YNAB4, oct 2016 → févr 2027).
@@ -317,18 +317,6 @@ function budgetedTotalOf(m: string): number {
   return totalAllocated(allocationsOf(m));
 }
 
-function spentTotalOf(m: string): number {
-  const b = budgets.value[m];
-  if (!b) return 0;
-  return b.groups.reduce((sum, g) => sum + g.categories.reduce((s, c) => s + c.spent_mins, 0), 0);
-}
-
-function balanceTotalOf(m: string): number {
-  const b = budgets.value[m];
-  if (!b) return 0;
-  return b.groups.reduce((sum, g) => sum + g.categories.reduce((s, c) => s + c.balance_mins, 0), 0);
-}
-
 function groupTotalsOf(groupId: string, m: string): { budgeted: number; spent: number; balance: number } {
   const b = budgets.value[m];
   const group = b?.groups.find((g) => g.group_id === groupId);
@@ -360,7 +348,8 @@ function setBudgeted(m: string, next: Allocations): void {
   setBuffer(m, next);
 }
 
-// --- saisie des montants Budgetisé (UX-1 : ne jamais écraser la frappe en cours) ---
+// --- saisie des montants Budgetisé (UX-1 : ne jamais écraser la frappe en cours ;
+//     UX-B4 : Entrée déclenche la même validation que la perte de focus) ---
 
 /** Texte brut en cours de frappe par input (clé `${mois}|${categoryId}`), tant que l'input a le focus. */
 const typingText = ref<Record<string, string>>({});
@@ -374,7 +363,8 @@ function inputKey(m: string, categoryId: string): string {
 function displayValue(m: string, categoryId: string): string {
   const key = inputKey(m, categoryId);
   if (typingKey.value === key) return typingText.value[key] ?? '';
-  return formatMins(allocationsOf(m)[categoryId] ?? 0).replace(' €', '');
+  // UX-B5 : zéro affiché « - » dans le corps de la grille ; le « € » est retiré (cellule d'entrée).
+  return formatMinsDash(allocationsOf(m)[categoryId] ?? 0).replace(' €', '');
 }
 
 function onBudgetInput(m: string, categoryId: string, text: string): void {
@@ -531,11 +521,11 @@ onMounted(() => {
                 @click="carryOver(m)"
               ><IconAction name="carry" /></button>
               <div class="hdr-stack">
-                <div class="hdr-line"><span>{{ notBudgetedOf(shiftMonth(m, -1)) < 0 ? 'Overbudgeted in' : 'Not Budgeted in' }} {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(notBudgetedOf(shiftMonth(m, -1))) }}</span></div>
-                <div class="hdr-line"><span>Overspent in {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(-overspentOf(shiftMonth(m, -1))) }}</span></div>
-                <div class="hdr-line"><span>Income for {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(incomeOf(m)) }}</span></div>
-                <div class="hdr-line"><span>Budgeted in {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(-budgetedTotalOf(m)) }}</span></div>
-                <div class="hdr-line carry-bottom" :class="{ negative: carryBottoms[m] < 0 }"><span>= {{ formatMins(Math.abs(carryBottoms[m]!)) }} {{ carryBottoms[m]! < 0 ? 'Overbudgeted' : 'Available to Budget' }}</span></div>
+                <div class="hdr-line"><span>{{ notBudgetedOf(shiftMonth(m, -1)) < 0 ? 'Sur-budgeté en' : 'Non budgété en' }} {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(notBudgetedOf(shiftMonth(m, -1))) }}</span></div>
+                <div class="hdr-line"><span>Sur-dépensé en {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(-overspentOf(shiftMonth(m, -1))) }}</span></div>
+                <div class="hdr-line"><span>Revenus de {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(incomeOf(m)) }}</span></div>
+                <div class="hdr-line"><span>Budgété en {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(-budgetedTotalOf(m)) }}</span></div>
+                <div class="hdr-line carry-bottom" :class="{ negative: carryBottoms[m] < 0 }"><span>= {{ formatMins(Math.abs(carryBottoms[m]!)) }} {{ carryBottoms[m]! < 0 ? 'Sur-budgeté' : 'Disponible à budgéter' }}</span></div>
               </div>
             </th>
           </tr>
@@ -566,9 +556,9 @@ onMounted(() => {
                 <button v-else type="button" class="label-link" @click="startEditGroup(r.group.group_id, r.group.name)">{{ r.group.name }}</button>
               </td>
               <template v-for="m in months" :key="`g-${r.group.group_id}-${m}`">
-                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).budgeted), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(groupTotalsOf(r.group.group_id, m).budgeted) }}</strong></td>
-                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).spent), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(-groupTotalsOf(r.group.group_id, m).spent) }}</strong></td>
-                <td class="num" :class="[balanceClass(groupTotalsOf(r.group.group_id, m).balance), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMins(groupTotalsOf(r.group.group_id, m).balance) }}</strong></td>
+                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).budgeted), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMinsDash(groupTotalsOf(r.group.group_id, m).budgeted) }}</strong></td>
+                <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).spent), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMinsDash(-groupTotalsOf(r.group.group_id, m).spent) }}</strong></td>
+                <td class="num" :class="[balanceClass(groupTotalsOf(r.group.group_id, m).balance), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMinsDash(groupTotalsOf(r.group.group_id, m).balance) }}</strong></td>
               </template>
             </tr>
             <template v-if="!isCollapsedGroup(r.group)">
@@ -593,27 +583,18 @@ onMounted(() => {
                       :value="displayValue(m, c.category_id)"
                       @input="onBudgetInput(m, c.category_id, ($event.target as HTMLInputElement).value)"
                       @blur="onBudgetBlur(m, c.category_id)"
+                      @keyup.enter="onBudgetBlur(m, c.category_id)"
                     />
                   </td>
-                  <td class="num" :class="[amountClass(catIndex[m]![c.category_id]?.spent_mins ?? 0), { 'focused-col': m === focusedMonth }]">{{ formatMins(-(catIndex[m]![c.category_id]?.spent_mins ?? 0)) }}</td>
+                  <td class="num" :class="[amountClass(catIndex[m]![c.category_id]?.spent_mins ?? 0), { 'focused-col': m === focusedMonth }]">{{ formatMinsDash(-(catIndex[m]![c.category_id]?.spent_mins ?? 0)) }}</td>
                   <td class="num" :class="[balanceClass(catIndex[m]![c.category_id]?.balance_mins ?? 0), { 'focused-col': m === focusedMonth }]">
-                    {{ formatMins(catIndex[m]![c.category_id]?.balance_mins ?? 0) }}
+                    {{ formatMinsDash(catIndex[m]![c.category_id]?.balance_mins ?? 0) }}
                   </td>
                 </template>
               </tr>
             </template>
           </template>
         </tbody>
-        <tfoot>
-          <tr class="totals-row">
-            <th class="sticky-col">TOTAL</th>
-            <template v-for="m in months" :key="`f-${m}`">
-              <th class="num">{{ formatMins(budgetedTotalOf(m)) }}</th>
-              <th class="num">{{ formatMins(-spentTotalOf(m)) }}</th>
-              <th class="num">{{ formatMins(balanceTotalOf(m)) }}</th>
-            </template>
-          </tr>
-        </tfoot>
       </table>
     </div>
 
@@ -658,7 +639,7 @@ onMounted(() => {
 
 <style scoped>
 /* CR-1 : la vue remplit la hauteur restante avec un padding d'air (comme le registre) ;
-   la grille défile en interne (deux axes) : en-tête sticky en haut, TOTAL sticky en bas. */
+   la grille défile en interne (deux axes) : en-tête sticky en haut. */
 .budget-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px 24px; }
 .modal-body { display: flex; flex-direction: column; gap: 12px; }
 .budget-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -730,24 +711,27 @@ onMounted(() => {
 .carry { margin-left: 6px; }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .rta.negative { color: var(--danger); font-weight: 700; }
-/* Saisie des montants : cellule transparente au repos, bordure au survol, anneau au focus. */
-.ynab-grid td.num input.num { width: 100%; padding: 4px 6px; border-color: transparent; background: transparent; }
+/* UX-B2 : densité « dense data table » — lignes ~28 px (guide uxatom : 28 px compact,
+   jamais sous 24 px). Surchage local à .ynab-grid uniquement ; le style global
+   d'App.vue (th, td { padding: 8px 10px }) n'est pas modifié. */
+.ynab-grid td,
+.ynab-grid th { padding-top: 4px; padding-bottom: 4px; }
+/* Saisie des montants : cellule transparente au repos, bordure au survol, anneau au focus.
+   UX-B2 : taille de police uniforme avec les autres cellules du corps (herit 1 rem). */
+.ynab-grid td.num input.num { width: 100%; padding: 2px 6px; font-size: inherit; border-color: transparent; background: transparent; }
 .ynab-grid td.num input.num:hover { border-color: var(--border); background: var(--card); }
 .ynab-grid td.num input.num:focus { border-color: var(--accent); background: var(--card); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* CR-5 FR-16 : pastilles de solde (toujours visibles, même en colonne ciblée), zéros atténués. */
 .ynab-grid td.num.zero { color: var(--muted); }
 .ynab-grid tbody tr td.num.pill-pos { background: var(--green-tint); color: var(--green); }
 .ynab-grid tbody tr td.num.pill-neg { background: var(--danger-bg); color: var(--danger); }
-/* Pied de grille : ligne TOTAL sticky en bas du conteneur de scroll. */
-.ynab-grid tfoot th { position: sticky; bottom: 0; z-index: 4; background: var(--bg); border-top: 2px solid var(--border); }
-.ynab-grid tfoot th.sticky-col { z-index: 5; background: var(--bg); }
 .chevron-btn svg { transition: transform 0.12s ease; }
 .chevron-btn.collapsed svg { transform: rotate(-90deg); }
 .label-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; text-align: left; }
 .label-link:hover { color: var(--accent); }
 
-/* En-tête de mois façon YNAB4 : lignes empilées (Income for…, Budgeted in…,
-   Overspent in…, Not Budgeted/Overbudgeted in…, report cumulatif en pied). */
+/* En-tête de mois façon YNAB4 : lignes empilées (Revenus de…, Budgété en…,
+   Sur-dépensé en…, Non budgété/Sur-budgeté en…, report cumulatif en pied). */
 .hdr-stack { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; font-size: 0.68rem; font-weight: 400; line-height: 1.35; text-align: right; opacity: 0.9; }
 .hdr-line { display: flex; justify-content: space-between; gap: 10px; }
 .hdr-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
