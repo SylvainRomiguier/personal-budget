@@ -424,6 +424,38 @@ describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', 
     expect(wrapper.text()).toContain(formatMins(100000));
   });
 
+  it('Entrée valide la saisie Budgetisé : normalisation + persistance du mois (UX-B4)', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
+    const wrapper = await mountView();
+    const sel = `input[aria-label="Allocation de Courses (${shortMonthLabel(CURRENT)})"]`;
+    const input = wrapper.find(sel);
+    // Le mock reflète la persistance (pattern de la suite « réactivité ») : après
+    // persistMonth, le rechargement du mois rend la valeur normalisée, pas l'ancien snapshot.
+    vi.mocked(api.setAllocations).mockImplementationOnce(
+      async (m: string, allocations: Array<{ category_id: string; allocated_mins: number }>) => {
+        monthData[m] = withAllocations(
+          m,
+          Object.fromEntries(allocations.map((a) => [a.category_id, a.allocated_mins])),
+        );
+        return null as never;
+      },
+    );
+    (input.element as HTMLInputElement).value = '100';
+    await input.trigger('input');
+    await input.trigger('keyup.enter');
+    await flushPromises();
+    // persistance immédiate, comme au blur (CR-2 FR-8)
+    expect(api.setAllocations).toHaveBeenCalledTimes(1);
+    const [month, allocations] = vi.mocked(api.setAllocations).mock.calls[0]!;
+    expect(month).toBe(CURRENT);
+    expect(allocations).toEqual([
+      { category_id: 'cat1', allocated_mins: 10000 },
+      { category_id: 'cat2', allocated_mins: 0 },
+    ]);
+    // valeur normalisée après Entrée (même rendu qu'au blur)
+    expect((wrapper.find(sel).element as HTMLInputElement).value).toBe('100,00');
+  });
+
   it('une frappe invalide retombe sur « - » au blur (UX-B5, grammaire FR-1)', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();

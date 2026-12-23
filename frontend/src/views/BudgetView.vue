@@ -348,7 +348,8 @@ function setBudgeted(m: string, next: Allocations): void {
   setBuffer(m, next);
 }
 
-// --- saisie des montants Budgetisé (UX-1 : ne jamais écraser la frappe en cours) ---
+// --- saisie des montants Budgetisé (UX-1 : ne jamais écraser la frappe en cours ;
+//     UX-B4 : Entrée déclenche la même validation que la perte de focus) ---
 
 /** Texte brut en cours de frappe par input (clé `${mois}|${categoryId}`), tant que l'input a le focus. */
 const typingText = ref<Record<string, string>>({});
@@ -582,6 +583,7 @@ onMounted(() => {
                       :value="displayValue(m, c.category_id)"
                       @input="onBudgetInput(m, c.category_id, ($event.target as HTMLInputElement).value)"
                       @blur="onBudgetBlur(m, c.category_id)"
+                      @keyup.enter="onBudgetBlur(m, c.category_id)"
                     />
                   </td>
                   <td class="num" :class="[amountClass(catIndex[m]![c.category_id]?.spent_mins ?? 0), { 'focused-col': m === focusedMonth }]">{{ formatMinsDash(-(catIndex[m]![c.category_id]?.spent_mins ?? 0)) }}</td>
