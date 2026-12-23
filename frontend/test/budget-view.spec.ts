@@ -132,12 +132,12 @@ describe('BudgetView — grille YNAB glissante (13 mois)', () => {
     expect(text).toContain(formatMins(25000)); // Solde chaîné
   });
 
-  it('la ligne « Overspent in … » suit les soldes négatifs (YNAB4), pas spent−alloué', async () => {
+  it('la ligne « Sur-dépensé en … » suit les soldes négatifs (YNAB4), pas spent−alloué', async () => {
     // spent > allocated mais soldes à 0 : YNAB4 affiche -0,00 (pas le dépassement mensuel).
     monthData[PREV] = withAllocations(PREV, { cat1: 10000 }, { cat1: 50000 });
     monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();
-    const line = wrapper.findAll('.hdr-line').find((l) => l.text().includes('Overspent in'));
+    const line = wrapper.findAll('.hdr-line').find((l) => l.text().includes('Sur-dépensé en'));
     expect(line).toBeDefined();
     expect(line!.text()).toContain(formatMins(0));
     expect(line!.text()).not.toContain(formatMins(-40000));
@@ -145,8 +145,27 @@ describe('BudgetView — grille YNAB glissante (13 mois)', () => {
     // Un solde négatif donne un « overspent » négatif (somme des soldes négatifs).
     monthData[PREV] = withAllocations(PREV, {}, {}, { cat1: -30000 });
     const wrapper2 = await mountView();
-    const line2 = wrapper2.findAll('.hdr-line').find((l) => l.text().includes('Overspent in'));
+    const line2 = wrapper2.findAll('.hdr-line').find((l) => l.text().includes('Sur-dépensé en'));
     expect(line2!.text()).toContain(formatMins(-30000));
+  });
+
+  it('en-têtes de mois 100 % français (UX-B1) : plus aucune chaîne anglaise visible', async () => {
+    // Revenus positifs sur M−1 → report cumulatif positif (« Disponible à budgéter »)
+    // et mois suivants à charge négative (« Sur-budgeté en … »).
+    monthData[PREV] = withAllocations(PREV, { cat1: 5000 });
+    monthData[PREV].income_this_mins = 50000;
+    monthData[CURRENT] = withAllocations(CURRENT, { cat1: 10000 });
+    const wrapper = await mountView();
+    const text = wrapper.text();
+    expect(text).toContain('Non budgété en');
+    expect(text).toContain('Sur-budgeté en');
+    expect(text).toContain('Sur-dépensé en');
+    expect(text).toContain('Revenus de');
+    expect(text).toContain('Budgété en');
+    expect(text).toContain('Disponible à budgéter');
+    for (const en of ['Overbudgeted', 'Not Budgeted', 'Overspent', 'Income for', 'Budgeted in', 'Available to Budget']) {
+      expect(text).not.toContain(en);
+    }
   });
 
   it('alerte visuellement quand le RTA d\'un mois est négatif (sans blocage)', async () => {

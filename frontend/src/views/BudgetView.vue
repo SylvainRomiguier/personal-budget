@@ -63,8 +63,8 @@ const catIndex = computed(() => {
 async function loadWindow(): Promise<void> {
   try {
     // Les deux mois précédant la fenêtre sont chargés aussi : la ligne d'en-tête
-    // « … in [M−1] » de la première colonne affichée a besoin de M−1, et son terme
-    // « Income for [M−1] » (= this(M−1) + next(M−2)) a besoin de M−2.
+    // « … en [M−1] » de la première colonne affichée a besoin de M−1, et son terme
+    // « Revenus de [M−1] » (= this(M−1) + next(M−2)) a besoin de M−2.
     const keys = [...months.value, shiftMonth(windowStart.value, -1), shiftMonth(windowStart.value, -2)];
     const results = await Promise.all(keys.map((m) => api.getBudget(m)));
     const nextBudgets: Record<string, MonthBudget> = {};
@@ -123,7 +123,7 @@ const collapsed = ref<Record<string, boolean>>({});
 
 /**
  * Groupes JAMAIS affichés dans la colonne Enveloppes (décision utilisateur 2026-12-21) :
- * « Income » remonte dans l'en-tête de mois (« Income for … ») et « Uncategorized
+ * « Income » remonte dans l'en-tête de mois (« Revenus de … ») et « Uncategorized
  * Transactions » ne sert qu'à l'avertissement de transactions à catégoriser.
  */
 const HIDDEN_GROUP_NAMES = new Set(['Income', 'Uncategorized Transactions']);
@@ -261,7 +261,7 @@ function rtaOf(m: string): number {
 }
 
 /**
- * Revenus « façon YNAB4 » du mois M — ligne « Income for … » de l'en-tête :
+ * Revenus « façon YNAB4 » du mois M — ligne « Revenus de … » de l'en-tête :
  * Σ(enveloppe « Available this month » de M) + Σ(enveloppe « Available next month »
  * de M−1) : c'est ainsi que YNAB4 déplace les revenus d'un mois à l'autre.
  */
@@ -273,7 +273,7 @@ function incomeOf(m: string): number {
 }
 
 /**
- * « Overspent in … » de YNAB4 : somme des soldes (SOLDE) négatifs du mois m,
+ * « Sur-dépensé en … » de YNAB4 : somme des soldes (SOLDE) négatifs du mois m,
  * hors groupes masqués. N'est PAS la somme des dépassements mensuels
  * (spent > budgété) : YNAB4 affiche -0,00 là où cette somme serait non nulle
  * (vérifié sur l'export Budget YNAB4, oct 2016 → févr 2027).
@@ -531,11 +531,11 @@ onMounted(() => {
                 @click="carryOver(m)"
               ><IconAction name="carry" /></button>
               <div class="hdr-stack">
-                <div class="hdr-line"><span>{{ notBudgetedOf(shiftMonth(m, -1)) < 0 ? 'Overbudgeted in' : 'Not Budgeted in' }} {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(notBudgetedOf(shiftMonth(m, -1))) }}</span></div>
-                <div class="hdr-line"><span>Overspent in {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(-overspentOf(shiftMonth(m, -1))) }}</span></div>
-                <div class="hdr-line"><span>Income for {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(incomeOf(m)) }}</span></div>
-                <div class="hdr-line"><span>Budgeted in {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(-budgetedTotalOf(m)) }}</span></div>
-                <div class="hdr-line carry-bottom" :class="{ negative: carryBottoms[m] < 0 }"><span>= {{ formatMins(Math.abs(carryBottoms[m]!)) }} {{ carryBottoms[m]! < 0 ? 'Overbudgeted' : 'Available to Budget' }}</span></div>
+                <div class="hdr-line"><span>{{ notBudgetedOf(shiftMonth(m, -1)) < 0 ? 'Sur-budgeté en' : 'Non budgété en' }} {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(notBudgetedOf(shiftMonth(m, -1))) }}</span></div>
+                <div class="hdr-line"><span>Sur-dépensé en {{ shortMonthLabel(shiftMonth(m, -1)) }}</span><span class="hdr-val">{{ formatMins(-overspentOf(shiftMonth(m, -1))) }}</span></div>
+                <div class="hdr-line"><span>Revenus de {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(incomeOf(m)) }}</span></div>
+                <div class="hdr-line"><span>Budgété en {{ shortMonthLabel(m) }}</span><span class="hdr-val">{{ formatMins(-budgetedTotalOf(m)) }}</span></div>
+                <div class="hdr-line carry-bottom" :class="{ negative: carryBottoms[m] < 0 }"><span>= {{ formatMins(Math.abs(carryBottoms[m]!)) }} {{ carryBottoms[m]! < 0 ? 'Sur-budgeté' : 'Disponible à budgéter' }}</span></div>
               </div>
             </th>
           </tr>
@@ -746,8 +746,8 @@ onMounted(() => {
 .label-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; text-align: left; }
 .label-link:hover { color: var(--accent); }
 
-/* En-tête de mois façon YNAB4 : lignes empilées (Income for…, Budgeted in…,
-   Overspent in…, Not Budgeted/Overbudgeted in…, report cumulatif en pied). */
+/* En-tête de mois façon YNAB4 : lignes empilées (Revenus de…, Budgété en…,
+   Sur-dépensé en…, Non budgété/Sur-budgeté en…, report cumulatif en pied). */
 .hdr-stack { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; font-size: 0.68rem; font-weight: 400; line-height: 1.35; text-align: right; opacity: 0.9; }
 .hdr-line { display: flex; justify-content: space-between; gap: 10px; }
 .hdr-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
