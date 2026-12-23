@@ -4,6 +4,7 @@
  */
 import type {
   Account,
+  BankImportReport,
   Category,
   CategoryGroup,
   MonthBudget,
@@ -56,9 +57,9 @@ export const api = {
   // Comptes
   listAccounts: (includeClosed = false) =>
     request<{ accounts: Account[] }>(`/api/accounts${query({ include_closed: includeClosed ? 'true' : undefined })}`),
-  createAccount: (input: { name: string; opening_balance_mins?: number }) =>
+  createAccount: (input: { name: string; opening_balance_mins?: number; bank_id?: string | null }) =>
     request<{ account: Account }>('/api/accounts', { method: 'POST', body: JSON.stringify(input) }),
-  updateAccount: (id: string, patch: { name?: string; opening_balance_mins?: number }) =>
+  updateAccount: (id: string, patch: { name?: string; opening_balance_mins?: number; bank_id?: string | null }) =>
     request<{ account: Account }>(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   closeAccount: (id: string) => request<void>(`/api/accounts/${id}`, { method: 'DELETE' }),
 
@@ -95,6 +96,12 @@ export const api = {
   patchTransaction: (id: string, patch: Record<string, unknown>) =>
     request<{ transaction: Transaction }>(`/api/transactions/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteTransaction: (id: string) => request<void>(`/api/transactions/${id}`, { method: 'DELETE' }),
+  mergeTransactions: (keepId: string, mergeId: string) =>
+    request<{ transaction: Transaction }>('/api/transactions/merge', { method: 'POST', body: JSON.stringify({ keep_id: keepId, merge_id: mergeId }) }),
+
+  // Import relevé bancaire LCL (SPEC §8)
+  importBankLcl: (accountId: string, text: string) =>
+    request<BankImportReport>('/api/import/bank-lcl', { method: 'POST', body: JSON.stringify({ account_id: accountId, text }) }),
 
   // Budget
   getBudget: (month: string) => request<MonthBudget>(`/api/budget/${month}`),

@@ -15,6 +15,12 @@ function requireName(name: string): string {
   return trimmed;
 }
 
+/** bank_id : texte libre optionnel — '' / blanc → null ; sinon la valeur trimée. */
+function normalizeBankId(value: string | null | undefined): string | null {
+  const trimmed = (value ?? '').trim();
+  return trimmed === '' ? null : trimmed;
+}
+
 export class AccountUseCasesImpl implements AccountUseCases {
   constructor(private readonly accounts: AccountRepository) {}
 
@@ -25,6 +31,7 @@ export class AccountUseCasesImpl implements AccountUseCases {
       openingBalanceMins: input.openingBalanceMins ?? 0,
       position: this.nextPosition(),
       onBudget: true,
+      bankId: normalizeBankId(input.bankId),
       closedAt: null,
     };
     this.accounts.insert(account);
@@ -35,13 +42,14 @@ export class AccountUseCasesImpl implements AccountUseCases {
     return this.updateAccount(id, { name });
   }
 
-  updateAccount(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean }): Account {
+  updateAccount(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean; bankId?: string | null }): Account {
     const existing = this.accounts.findById(id);
     if (!existing) throw new NotFoundError('Compte', id);
-    const cleanPatch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean } = {};
+    const cleanPatch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean; bankId?: string | null } = {};
     if (patch.name !== undefined) cleanPatch.name = requireName(patch.name);
     if (patch.openingBalanceMins !== undefined) cleanPatch.openingBalanceMins = patch.openingBalanceMins;
     if (patch.onBudget !== undefined) cleanPatch.onBudget = patch.onBudget;
+    if (patch.bankId !== undefined) cleanPatch.bankId = normalizeBankId(patch.bankId);
     if (Object.keys(cleanPatch).length > 0) this.accounts.update(id, cleanPatch);
     return this.accounts.findById(id)!;
   }

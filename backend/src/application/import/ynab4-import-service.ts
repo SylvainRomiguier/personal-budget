@@ -11,7 +11,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Account, Transaction } from '../../domain/entities.js';
-import type { AccountRepository, AllocationRepository, CategoryBalanceRepository, CategoryRepository, ImportRepository, TransactionRepository } from '../ports/out.js';
+import type { AccountRepository, AllocationRepository, CategoryBalanceRepository, CategoryRepository, ImportRepository } from '../ports/out.js';
 import type { ImportBudgetSummary, ImportSummary, TransactionUseCases, Ynab4ImportUseCases } from '../ports/in.js';
 import { parseRegister, type RegisterRow } from './ynab4-register-parser.js';
 import { parseBudget } from './ynab4-budget-parser.js';
@@ -123,6 +123,7 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
         openingBalanceMins: 0, // le solde d'ouverture vit dans les transactions ( Starting Balance )
         position: position++,
         onBudget: onBudget.has(name),
+        bankId: null,
         closedAt: closed.has(name) ? now : null,
       };
       this.accounts.insert(account);
@@ -135,7 +136,7 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
       if (existing) return existing;
       const account: Account = {
         id: randomUUID(), name, openingBalanceMins: 0, position: position++,
-        onBudget: false, closedAt: null,
+        onBudget: false, bankId: null, closedAt: null,
       };
       this.accounts.insert(account);
       accountIdByName.set(name, account.id);
@@ -154,7 +155,7 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
     // Une paire miroir ne produit qu'un mouvement : on garde le côté qui porte
     // l'enveloppe (YNAB4 le compte en Outflows) ; à défaut, le plus tôt dans le fichier.
     const rowIdx = new Map<RegisterRow, number>();
-    rows.forEach((r, i) => rowIdx.set(r, i));
+    rows.forEach((r, i) => { rowIdx.set(r, i); });
     const pickKeeper = (a: RegisterRow, b: RegisterRow): RegisterRow => {
       const ca = a.category !== '';
       const cb = b.category !== '';
@@ -171,7 +172,7 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
         if (mag <= 0) continue;
         const gk = `${mag}|${[row.accountName, cp].sort().join('|')}`;
         let g = groups.get(gk);
-        if (!g) groups.set(gk, (g = { o: [], i: [] }));
+        if (!g) { g = { o: [], i: [] }; groups.set(gk, g); }
         (row.outflowMins > 0 ? g.o : g.i).push(row);
       }
       for (const [, g] of groups) {
@@ -179,7 +180,7 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
         const byDate = new Map<string, { o: RegisterRow[]; i: RegisterRow[] }>();
         const bucketOf = (r: RegisterRow) => {
           let b = byDate.get(r.date);
-          if (!b) byDate.set(r.date, (b = { o: [], i: [] }));
+          if (!b) { b = { o: [], i: [] }; byDate.set(r.date, b); }
           return b;
         };
         for (const r of g.o) bucketOf(r).o.push(r);
@@ -221,7 +222,9 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
       let sourceId = accountId;
       let transferAccountId: string | null = null;
       const counterparty = transferCounterparty(row.payee);
-      if (counterparty !== null) {
+      if (counterparty === null) {
+        type = row.outflowMins > 0 ? 'expense' : 'income';
+      } else {
         const otherName = counterparty;
         const otherId = ensureAccount(otherName);
         type = 'transfer';
@@ -236,8 +239,6 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
           summary.transactionsSkippedDuplicate++;
           continue;
         }
-      } else {
-        type = row.outflowMins > 0 ? 'expense' : 'income';
       }
 
       const signedMins = type === 'income' ? magnitude : -magnitude;
@@ -250,9 +251,9 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
       // YNAB4 conserve la Category sur TOUS les types (y compris les entrées
       // catégorisées, ex. remise fidélité) et les compte net dans Outflows.
       const categoryId =
-        row.category !== ''
-          ? this.ensureCategory(this.ensureGroup(row.masterCategory === '' ? 'Sans groupe' : row.masterCategory, summary), row.category, summary)
-          : null;
+        row.category === ''
+          ? null
+          : this.ensureCategory(this.ensureGroup(row.masterCategory === '' ? 'Sans groupe' : row.masterCategory, summary), row.category, summary);
 
       const t = this.txUseCases.createTransaction({
         accountId: sourceId,
@@ -294,10 +295,10 @@ export class Ynab4ImportServiceImpl implements Ynab4ImportUseCases {
       const groupId = this.ensureGroup(r.masterCategory === '' ? 'Sans groupe' : r.masterCategory, summary);
       const categoryId = this.ensureCategory(groupId, r.category, summary);
       let byCat = byMonth.get(r.month);
-      if (!byCat) byMonth.set(r.month, (byCat = new Map()));
+      if (!byCat) { byCat = new Map(); byMonth.set(r.month, byCat); }
       byCat.set(categoryId, (byCat.get(categoryId) ?? 0) + r.budgetedMins);
       let byBal = byMonthBal.get(r.month);
-      if (!byBal) byMonthBal.set(r.month, (byBal = new Map()));
+      if (!byBal) { byBal = new Map(); byMonthBal.set(r.month, byBal); }
       byBal.set(categoryId, (byBal.get(categoryId) ?? 0) + r.balanceMins);
     }
     for (const [month, byCat] of byMonth) {

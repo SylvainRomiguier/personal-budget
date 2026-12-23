@@ -13,6 +13,13 @@ export type Mins = number;
 
 export type TransactionType = 'expense' | 'income' | 'transfer';
 
+/**
+ * Origine d'une transaction (SPEC « Import relevé bancaire ») :
+ * 'manual' (saisie utilisateur, défaut) ou 'bank' (créée par l'import d'un relevé).
+ * Pilote le badge « à catégoriser », la règle « enveloppe ⇒ réglée » et l'éligibilité à la fusion.
+ */
+export type TransactionSource = 'manual' | 'bank';
+
 export function isMins(value: unknown): value is Mins {
   return typeof value === 'number' && Number.isInteger(value);
 }

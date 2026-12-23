@@ -23,6 +23,7 @@ function tx(over: Partial<Transaction>): Transaction {
     type: 'expense',
     note: null,
     payee: null,
+    source: 'manual',
     cleared: true,
     deletedAt: null,
     createdAt: '2026-03-10T00:00:00.000Z',
@@ -100,7 +101,7 @@ describe('BudgetService — revenus, dépenses, RTA (FR-17/18)', () => {
   });
 
   it('accountBalanceMins = solde initial + Σ contributions (FR-06)', () => {
-    const account: Account = { id: 'acc1', name: 'Courant', openingBalanceMins: 10000, position: 0, onBudget: true, closedAt: null };
+    const account: Account = { id: 'acc1', name: 'Courant', openingBalanceMins: 10000, position: 0, onBudget: true, bankId: null, closedAt: null };
     const transactions = [
       tx({ type: 'expense', amountMins: -2500, accountId: 'acc1' }),
       tx({ type: 'income', amountMins: 5000, accountId: 'acc1' }),

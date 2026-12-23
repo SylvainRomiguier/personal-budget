@@ -121,7 +121,7 @@ frontend/src/
 - **Drapeaux YNAB4** : `accounts.on_budget` (0/1), `transactions.cleared` (0/1 ;
   saisie manuelle = non réglée par défaut, import = réglé selon le fichier).
 
-### 4.2 Schéma SQLite effectif (migrations v1→v4 cumulées)
+### 4.2 Schéma SQLite effectif (migrations v1→v7 cumulées)
 
 ```sql
 CREATE TABLE category_groups (
@@ -135,7 +135,8 @@ CREATE TABLE accounts (
   id TEXT PRIMARY KEY, name TEXT NOT NULL,
   opening_balance_mins INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL,
   closed_at TEXT,
-  on_budget INTEGER NOT NULL DEFAULT 1            -- v3
+  on_budget INTEGER NOT NULL DEFAULT 1,           -- v3
+  bank_id TEXT                                    -- v7 (référence du compte côté banque, optionnelle)
 );
 CREATE TABLE transactions (
   id TEXT PRIMARY KEY,
@@ -149,7 +150,8 @@ CREATE TABLE transactions (
   deleted_at TEXT,                                    -- soft delete (v1, note A1)
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   payee TEXT,                                         -- v2 (CR-2 FR-10)
-  cleared INTEGER NOT NULL DEFAULT 0                   -- v3
+  cleared INTEGER NOT NULL DEFAULT 0,                 -- v3
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','bank'))  -- v7
 );
 CREATE INDEX idx_transactions_date ON transactions(date);
 CREATE INDEX idx_transactions_account ON transactions(account_id);
@@ -164,11 +166,17 @@ CREATE TABLE imported_transactions (
   transaction_id TEXT REFERENCES transactions(id), UNIQUE(batch_id, fingerprint)
 );
 CREATE INDEX idx_imported_fingerprint ON imported_transactions(fingerprint);
+-- v6 : snapshot « Category Balance » de l'export Budget YNAB4
+CREATE TABLE category_balances (
+  id TEXT PRIMARY KEY, category_id TEXT NOT NULL REFERENCES categories(id),
+  month TEXT NOT NULL, balance_mins INTEGER NOT NULL, UNIQUE(category_id, month)
+);
 ```
 
 `MIGRATIONS` dans `infrastructure/sqlite/migrations.ts` : [001 initial, 002 payee,
-003 ynab4 flags, 004 imported_transactions]. **`recurring_rules` (transactions récurrentes)
-n'est PAS créé** — planifié U6 (voir §7).
+003 ynab4 flags, 004 imported_transactions, 005 imported_dedup_scope, 006 category_balances,
+007 bank_reconciliation]. **`recurring_rules` (transactions récurrentes) n'est PAS créé** —
+planifié U6 (voir §7).
 
 ### 4.3 Historique des migrations (journal)
 
@@ -178,6 +186,12 @@ n'est PAS créé** — planifié U6 (voir §7).
 - **v3** : `accounts.on_budget`, `transactions.cleared` (clone YNAB4).
 - **v4** : `imported_transactions` (dédup inter-imports par empreinte sha256 de
   `date|accountId|amount|note`).
+- **v5** : rescopage de la déduplication des imports (`imported_transactions` recréée,
+  index `fingerprint`).
+- **v6** : `category_balances` (snapshot de la colonne « Category Balance » de l'export
+  Budget YNAB4 ; le solde affiché = valeur importée pour les mois couverts).
+- **v7** : `accounts.bank_id` + `transactions.source` (import d'un relevé bancaire LCL
+  et réconciliation — voir §9).
 
 ## 5. Cas d'usage métier
 
@@ -197,6 +211,8 @@ n'est PAS créé** — planifié U6 (voir §7).
 | UC-12 | Supprimer une transaction | Soft delete ; répercute sur le budget du mois | ✅ |
 | UC-13 | Importer un registre YNAB4 | `POST /api/import/ynab4/register` ; classement par `.env` ; dédup par empreinte ; miroirs de transferts fusionnés | ✅ |
 | UC-14 | Opérations du registre `/compte/:id` | Édition en place cellule par cellule, brouillon de création, suppression confirmée, bascule cleared, réconciliation | ✅ (SPEC.md C1–C4) |
+| UC-15 | Importer un relevé bancaire LCL | `POST /api/import/bank-lcl` ; appariement auto (montant + date ±3 j + libellé) ; atomique et idempotent ; apparié ⇒ réglé, non apparié ⇒ « à classer » | ✅ |
+| UC-16 | Fusionner manuellement une ligne importée | `POST /api/transactions/merge` ; exactement 1 `manual` + 1 `bank`, même compte ; keep garde l'enveloppe et devient réglé, merge soft-deleté | ✅ |
 
 **Règle d'or** : le Ready to Assign du mois = Σ revenus du mois − Σ alloué aux enveloppes.
 Il peut être négatif — l'application **alerte** mais ne bloque jamais.
@@ -227,11 +243,13 @@ Préfixe `/api`. JSON snake_case. Montants en centimes (`*_mins`). Dates ISO 860
 | PUT | `/api/budget/:month/allocations` | UC-07/08 |
 | GET | `/api/ready-to-assign/:month` | UC-09 |
 | POST | `/api/import/ynab4/register` | UC-13 (corps `{ "text": <CSV tabulé> }`, limite 64 Mo) |
+| POST | `/api/import/bank-lcl` | UC-15 (corps `{ "account_id", "text": <CSV LCL> }` ; appariement montant+date+libellé, atomique et idempotent) |
+| POST | `/api/transactions/merge` | UC-16 (corps `{ "keep_id", "merge_id" }` ; exactement 1 `manual` + 1 `bank`, même compte) |
 
 **Conventions d'erreur** : `{"error": {"code": "...", "message": "..."}}` ;
 400 `validation` (InvalidInputError / parsing), 404 `not_found`,
 422 `business_rule`-like (`err.code` métier : `unknown_account`, `unknown_category`,
-`expense_without_category`, `transfer_target_required`, `same_account_transfer`), 500 `internal`.
+`expense_without_category`, `transfer_target_required`, `same_account_transfer`, `merge_invalid`), 500 `internal`.
 
 ## 7. État actuel de l'application (map pour futurs agents)
 
@@ -241,8 +259,8 @@ Préfixe `/api`. JSON snake_case. Montants en centimes (`*_mins`). Dates ISO 860
 |---|---|---|
 | `/` | `DashboardView` | RTA du mois courant (alerte si négatif), solde de chaque compte (rouge si négatif), sélecteur de mois |
 | `/budget` | `BudgetView` | Grille glissante 13 mois ; par enveloppe : Budgetisé (édition inline, save on blur) / Dépenses / Solde chaîné ; carry-over modal ; groupes repliables |
-| `/comptes` | `AccountsView` | CRUD comptes (renommer, clôturer), groupes, enveloppes ; actions en icônes |
-| `/compte/:id` | `RegisterView` | Registre YNAB4 : toolbar recherche + filtre dates, édition en place cellule par cellule, brouillon « + Ajouter une transaction », suppression confirmée, colonne réglée, pied « Solde réglé + Non réglées = Solde travail » + réconciliation |
+| `/comptes` | `AccountsView` | CRUD comptes (renommer, clôturer), groupes, enveloppes ; actions en icônes ; **`bank_id` éditable** (création + click-to-edit) |
+| `/compte/:id` | `RegisterView` | Registre YNAB4 : toolbar recherche + filtre dates, édition en place cellule par cellule, brouillon « + Ajouter une transaction », suppression confirmée, colonne réglée, pied « Solde réglé + Non réglées = Solde travail » + réconciliation ; **import relevé bancaire LCL** (bouton + rapport), badge « à classer », colonne de sélection + « Fusionner » |
 | `/rapport` | `ReportView` | Dépenses par enveloppe sur période `[from, to]` personnalisée, avec totaux |
 
 ### 7.2 Store Pinia (`stores/budget.ts`)
@@ -252,15 +270,16 @@ Préfixe `/api`. JSON snake_case. Montants en centimes (`*_mins`). Dates ISO 860
 Actions : `init`, `setMonth`, `loadMonthData`, `loadTransactions`, `addTransaction`,
 `updateTransaction`, `removeTransaction`, `createAccount`, `updateAccount`, `closeAccount`,
 `createGroup`, `renameGroup`, `deleteGroup`, `createCategory`, `renameCategory`,
-`deleteCategory`, `saveAllocations`. Chaque action de mutation recharge transactions + données
-du mois (soldes sidebar et Budget toujours à jour).
+`deleteCategory`, `saveAllocations`, `importBankFile`, `mergeTransactions`. Chaque action de
+mutation recharge transactions + données du mois (soldes sidebar et Budget toujours à jour).
 
 ### 7.3 Tests
 
-- **Backend** : 8 fichiers / 57 tests — domaine pur (money, month-period, budget-service,
-  transfer-service, **architecture** = garde hexagonale) ; intégration (api, repositories,
-  import) contre SQLite `:memory:` ; fixture `test/fixtures/ynab4-register-sample.tsv`.
-- **Frontend** : 8 fichiers / 51 tests — vitest + happy-dom + @vue/test-utils ; le client API
+- **Backend** : 13 fichiers / 113 tests — domaine pur (money, month-period, budget-service,
+  transfer-service, transaction-matcher, **architecture** = garde hexagonale) ; application
+  (lcl-bank-parser) ; intégration (api, repositories, import, bank-import) contre SQLite
+  `:memory:` ; fixtures `test/fixtures/ynab4-register-sample.tsv` + `lcl-sample.csv`.
+- **Frontend** : 12 fichiers / 79 tests — vitest + happy-dom + @vue/test-utils ; le client API
   est mocké (`vi.mock('../src/api/client.js')`) et `vue-router` pour les vues routées.
 - Commandes : `npm test` (backend puis frontend), `npm run typecheck` (= lint : tsc + vue-tsc),
   `npm run build`, `npm run dev`.
@@ -307,4 +326,5 @@ du mois (soldes sidebar et Budget toujours à jour).
 | 2026-12-13 | v0.2 — backend Node + Fastify en architecture hexagonale ; période budgétaire = mois civil ; pas de comptes de crédit (soldes négatifs autorisés sur tout compte) ; nom : **Personal Budget** ; implémentation déléguée à une software factory |
 | 2026-12-13 | v1.0 — validation finale : convention de signe (dépenses négatives, revenus positifs, transferts = type dédié) ; RTA peut être négatif (alerte sans blocage) ; spécifications figées pour l'implémentation v1 |
 | 2026-12-19 | v3 données — YNAB4 : drapeaux on_budget/cleared (migration v3) + imported_transactions (v4) ; import du registre CSV avec classement par `.env` ; chrome YNAB4 (sidebar, registre /compte/:id, barre de mois) |
+| 2026-12-22 | v7 données — import d'un relevé bancaire LCL + réconciliation (migration v7 : `accounts.bank_id`, `transactions.source`) : appariement auto montant+date+libellé (±3 j), fusion manuelle (1 `manual` + 1 `bank`), règle « enveloppe ⇒ réglée », import atomique et idempotent, avertissement doux sur `bank_id` ; le format LCL (séparateur `;`, décimale française, UTF-8 BOM) est figé pour l'instant |
 | 2026-12-19 | v2.0 doc — SPEC.md « registre CRUD » implémenté (C1–C4) : édition en place cellule par cellule, brouillon de création, suppression confirmée, toolbar recherche+dates sur `/compte/:id` ; menus « Transactions » et « Saisie » supprimés (routes → `/`) ; README mis à jour ; backend inchangé |

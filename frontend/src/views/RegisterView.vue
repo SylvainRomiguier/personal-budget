@@ -420,6 +420,65 @@ async function toggleCleared(t: Transaction): Promise<void> {
   }
 }
 
+// --- Import relevé bancaire LCL + fusion manuelle (SPEC §8) ---
+const fileInput = ref<HTMLInputElement | null>(null);
+const importReportOpen = ref(false);
+const mergeSel = ref<string[]>([]);
+
+/** Vrai s'il existe des lignes d'origine bancaire dans la vue courante. */
+const hasBankRows = computed(() => rows.value.some((t) => t.source === 'bank'));
+
+/** Ligne bancaire à classer : dépense d'origine « bank » sans enveloppe. */
+function needsCategory(t: Transaction): boolean {
+  return t.source === 'bank' && t.type === 'expense' && !t.category_id;
+}
+
+function pickFile(): void {
+  fileInput.value?.click();
+}
+
+function toggleMerge(id: string): void {
+  const i = mergeSel.value.indexOf(id);
+  if (i === -1) mergeSel.value.push(id);
+  else mergeSel.value.splice(i, 1);
+}
+
+/** Paire de fusion valide : exactement une transaction manuelle + une importée. */
+const mergePair = computed<{ keep: Transaction; merge: Transaction } | null>(() => {
+  const sel = rows.value.filter((t) => mergeSel.value.includes(t.id));
+  const manual = sel.filter((t) => t.source !== 'bank');
+  const bank = sel.filter((t) => t.source === 'bank');
+  return manual.length === 1 && bank.length === 1
+    ? { keep: manual[0] as Transaction, merge: bank[0] as Transaction }
+    : null;
+});
+
+async function onImportFile(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file === undefined) return;
+  try {
+    const text = await file.text();
+    await store.importBankFile(accountId.value, text);
+    importReportOpen.value = true;
+  } catch (err) {
+    setError(err);
+  } finally {
+    input.value = ''; // permet de réimporter le même fichier
+  }
+}
+
+async function doMerge(): Promise<void> {
+  const pair = mergePair.value;
+  if (pair === null) return;
+  try {
+    await store.mergeTransactions(pair.keep.id, pair.merge.id);
+    mergeSel.value = [];
+  } catch (err) {
+    setError(err);
+  }
+}
+
 loadPrefs();
 
 onMounted(() => {
@@ -452,6 +511,12 @@ onMounted(() => {
           <option value="last">Le mois dernier</option>
           <option value="year">Cette année</option>
         </select>
+        <div class="import-control">
+          <input ref="fileInput" type="file" accept=".csv,text/csv,text/plain" style="display: none" @change="onImportFile" />
+          <button type="button" class="secondary" title="Importer un relevé bancaire LCL (CSV)" @click="pickFile">
+            Importer un relevé
+          </button>
+        </div>
         <div class="toolbar-spacer" />
         <div class="cols-menu">
           <button type="button" class="secondary" :aria-expanded="colsOpen" aria-haspopup="true" @click="colsOpen = !colsOpen">
@@ -484,6 +549,7 @@ onMounted(() => {
         <table class="register" :class="{ dense: denseMode }">
           <thead>
             <tr>
+              <th v-if="hasBankRows" class="merge-col" title="Sélectionner pour fusionner" />
               <th class="cleared-col" title="Réglée">R</th>
               <th class="date-col">Date</th>
               <th :style="widthStyle('payee')">
@@ -504,6 +570,7 @@ onMounted(() => {
           <tbody>
             <!-- AC-3.1 : ligne brouillon en tête de liste -->
             <tr v-if="draft" class="draft-row">
+              <td v-if="hasBankRows" class="merge-col" />
               <td class="cleared-col" />
               <td class="date-col nowrap">
                 <input type="date" aria-label="Date" v-model="draft.date" />
@@ -541,7 +608,10 @@ onMounted(() => {
               </td>
             </tr>
 
-            <tr v-for="t in rows" :key="t.id" :class="{ uncleared: !t.cleared }">
+            <tr v-for="t in rows" :key="t.id" :class="{ uncleared: !t.cleared, 'needs-category': needsCategory(t) }">
+              <td v-if="hasBankRows" class="merge-col">
+                <input type="checkbox" :checked="mergeSel.includes(t.id)" :aria-label="`Sélectionner la transaction ${t.date} pour la fusionner`" @change="toggleMerge(t.id)" />
+              </td>
               <td class="cleared-col">
                 <input
                   type="checkbox"
@@ -591,7 +661,10 @@ onMounted(() => {
                       {{ t.account_id === accountId ? '→' : '←' }} {{ accountName(counterpartyId(t)) }}
                     </template>
                     <template v-else-if="t.type === 'income'">—</template>
-                    <template v-else>{{ categoryName(t.category_id) }}</template>
+                    <template v-else>
+                      <span v-if="needsCategory(t)" class="badge-warn" title="À classer : aucune enveloppe assignée">à classer</span>
+                      {{ categoryName(t.category_id) }}
+                    </template>
                   </span>
                 </template>
               </td>
@@ -628,6 +701,15 @@ onMounted(() => {
     <!-- AC-3.1 : bouton bas de page façon YNAB4 -->
     <div class="register-footer">
       <button class="add-transaction" @click="startDraft">+ Ajouter une transaction</button>
+      <button
+        v-if="hasBankRows"
+        class="secondary merge-btn"
+        :disabled="mergePair === null"
+        title="Fusionner : sélectionnez exactement une transaction manuelle et une importée"
+        @click="doMerge"
+      >
+        Fusionner{{ mergeSel.length > 0 ? ` (${mergeSel.length})` : '' }}
+      </button>
       <div class="reconcile-footer">
         <button class="secondary" @click="reconcileOpen = true">Réconcilier le compte</button>
         <div class="footer-figures">
@@ -660,6 +742,27 @@ onMounted(() => {
       <div class="modal-actions">
         <button class="secondary" @click="reconcileOpen = false">Annuler</button>
         <button @click="confirmReconcile">Réconcilier</button>
+      </div>
+    </AppModal>
+
+    <!-- Import relevé bancaire LCL : rapport (SPEC §8) -->
+    <AppModal v-if="importReportOpen && store.bankReport" title="Import relevé bancaire" @close="importReportOpen = false">
+      <div class="import-report">
+        <p>
+          Période du {{ store.bankReport.period.from }} au {{ store.bankReport.period.to }} —
+          {{ store.bankReport.file_transactions }} ligne(s) lues dans le fichier.
+        </p>
+        <p>
+          <strong>{{ store.bankReport.matched.length }}</strong> appariée(s) et réglée(s) ·
+          <strong>{{ store.bankReport.created.length }}</strong> créée(s), à classer et non réglée(s) ·
+          <strong>{{ store.bankReport.ambiguous.length }}</strong> ambiguë(s).
+        </p>
+        <p v-if="store.bankReport.bank_id_mismatch" class="warn-text">
+          ⚠ L'identifiant bancaire du relevé ne correspond pas à celui du compte — import effectué quand même (contrôle souple).
+        </p>
+        <div class="modal-actions">
+          <button @click="importReportOpen = false">Fermer</button>
+        </div>
       </div>
     </AppModal>
   </div>
@@ -721,4 +824,17 @@ table.register.dense th, table.register.dense td { padding: 3px 8px; font-size: 
 .footer-figures { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .footer-figures .lbl { color: var(--muted); font-size: 0.8rem; }
 .footer-figures .op { color: var(--muted); }
+
+/* --- Import relevé bancaire LCL + fusion manuelle (SPEC §8) --- */
+.import-control { display: flex; align-items: center; }
+table.register th.merge-col, table.register td.merge-col { width: 30px; text-align: center; }
+table.register tr.needs-category td.cleared-col { box-shadow: inset 3px 0 0 var(--warn-accent, #b45309); }
+.badge-warn {
+  display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px;
+  background: var(--warn-bg, #fde8d0); color: var(--warn-text, #8a4b08);
+  font-size: 0.72rem; font-weight: 600; white-space: nowrap; vertical-align: middle;
+}
+.merge-btn { border-radius: 999px; padding: 6px 14px; font-size: 0.85rem; }
+.import-report p { margin: 0 0 8px; }
+.warn-text { color: var(--warn-text, #b45309); font-weight: 600; }
 </style>

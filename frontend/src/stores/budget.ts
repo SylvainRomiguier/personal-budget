@@ -6,6 +6,7 @@ import { defineStore } from 'pinia';
 import { api } from '../api/client.js';
 import type {
   Account,
+  BankImportReport,
   Category,
   CategoryGroup,
   MonthBudget,
@@ -26,6 +27,7 @@ export const useBudgetStore = defineStore('budget', () => {
   const readyToAssign = ref<ReadyToAssign | null>(null);
   const error = ref<string | null>(null);
   const info = ref<string | null>(null);
+  const bankReport = ref<BankImportReport | null>(null);
 
   const openAccounts = computed(() => accounts.value.filter((a) => a.closed_at === null));
   const activeCategories = computed(() => categories.value.filter((c) => c.deleted_at === null));
@@ -111,14 +113,30 @@ export const useBudgetStore = defineStore('budget', () => {
     await Promise.all([loadTransactions({}), loadMonthData()]);
   }
 
-  async function createAccount(name: string, openingBalanceMins?: number): Promise<void> {
+  async function mergeTransactions(keepId: string, mergeId: string): Promise<void> {
     clearMessages();
-    await api.createAccount({ name, opening_balance_mins: openingBalanceMins });
+    await api.mergeTransactions(keepId, mergeId);
+    info.value = 'Transactions fusionnées';
+    await Promise.all([loadTransactions({}), loadMonthData()]);
+  }
+
+  async function importBankFile(accountId: string, text: string): Promise<BankImportReport> {
+    clearMessages();
+    const report = await api.importBankLcl(accountId, text);
+    bankReport.value = report;
+    info.value = `Import relevé : ${report.matched.length} appariée(s), ${report.created.length} créée(s), ${report.ambiguous.length} ambiguë(s)`;
+    await Promise.all([loadTransactions({}), loadMonthData()]);
+    return report;
+  }
+
+  async function createAccount(name: string, openingBalanceMins?: number, bankId?: string | null): Promise<void> {
+    clearMessages();
+    await api.createAccount({ name, opening_balance_mins: openingBalanceMins, bank_id: bankId });
     info.value = `Compte « ${name} » ajouté`; // CR-4 FR-15 : retour positif après création
     await Promise.all([loadAccounts(), loadAllAccounts()]);
   }
 
-  async function updateAccount(id: string, patch: { name?: string; opening_balance_mins?: number }): Promise<void> {
+  async function updateAccount(id: string, patch: { name?: string; opening_balance_mins?: number; bank_id?: string | null }): Promise<void> {
     clearMessages();
     await api.updateAccount(id, patch);
     await loadAccounts();
@@ -177,10 +195,10 @@ export const useBudgetStore = defineStore('budget', () => {
   }
 
   return {
-    accounts, allAccounts, groups, categories, transactions, month, budget, readyToAssign, error, info,
+    accounts, allAccounts, groups, categories, transactions, month, budget, readyToAssign, error, info, bankReport,
     openAccounts, activeCategories,
     init, setMonth, loadMonthData, loadTransactions,
-    addTransaction, updateTransaction, removeTransaction,
+    addTransaction, updateTransaction, removeTransaction, mergeTransactions, importBankFile,
     createAccount, updateAccount, closeAccount,
     createGroup, renameGroup, deleteGroup,
     createCategory, renameCategory, deleteCategory,

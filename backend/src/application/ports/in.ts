@@ -3,19 +3,20 @@
  * Interfaces étroites (I) : chaque couche ne dépend que de ce dont elle a besoin.
  */
 import type { Account, Category, CategoryGroup, Transaction } from '../../domain/entities.js';
-import type { Mins, TransactionType } from '../../domain/value-objects/mins.js';
+import type { Mins, TransactionSource, TransactionType } from '../../domain/value-objects/mins.js';
 import type { MonthBudgetView } from '../../domain/services/budget-service.js';
 import type { TransactionFilter } from './out.js';
 
 export interface CreateAccountInput {
   name: string;
   openingBalanceMins?: Mins;
+  bankId?: string | null;
 }
 
 export interface AccountUseCases {
   createAccount(input: CreateAccountInput): Account;
   renameAccount(id: string, name: string): Account;
-  updateAccount(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean }): Account;
+  updateAccount(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean; bankId?: string | null }): Account;
   closeAccount(id: string): void;
   listAccounts(opts: { includeClosed?: boolean }): Account[];
 }
@@ -45,6 +46,8 @@ export interface CreateTransactionInput {
   payee?: string | null;
   /** YNAB4 : réglée (défaut true). Le pied de page du registre dérive de ce drapeau. */
   cleared?: boolean;
+  /** Origine de la ligne (défaut 'manual'). L'import d'un relevé bancaire passe 'bank'. */
+  source?: TransactionSource;
 }
 
 export type UpdateTransactionInput = Partial<CreateTransactionInput>;
@@ -54,6 +57,8 @@ export interface TransactionUseCases {
   updateTransaction(id: string, patch: UpdateTransactionInput): Transaction;
   deleteTransaction(id: string): void;
   listTransactions(filter: TransactionFilter): Transaction[];
+  /** Fusion manuelle (SPEC §6.7) : keep (manual) garde son enveloppe, merge (bank) est soft-deleté. */
+  mergeTransactions(keepId: string, mergeId: string): Transaction;
 }
 
 export interface ImportSummary {
@@ -77,6 +82,50 @@ export interface Ynab4ImportUseCases {
   importRegister(text: string): ImportSummary;
   /** C2 : importe un export Budget YNAB4 (CSV tabulé) — tous les mois de l'historique. */
   importBudget(text: string): ImportBudgetSummary;
+}
+
+// --- Import d'un relevé bancaire LCL (SPEC « Import relevé bancaire ») ---
+
+/** Ligne du relevé appariée automatiquement à une transaction existante. */
+export interface BankImportMatchedEntry {
+  transaction_id: string;
+  date: string;
+  amount_mins: number; // signé (dépense négative)
+  enriched: string[]; // champs complétésCar vides (ex. ['payee', 'note'])
+}
+
+/** Ligne du relevé ayant créé une nouvelle transaction (non appariée ou ambiguë). */
+export interface BankImportCreatedEntry {
+  transaction_id: string;
+  date: string;
+  amount_mins: number; // signé
+  payee: string | null;
+}
+
+/** Ligne du relevé laissée sans appariement certain (ex-æquo de candidats). */
+export interface BankImportAmbiguousEntry {
+  date: string;
+  amount_mins: number; // signé
+  candidates: number;
+}
+
+/** Rapport d'import d'un relevé bancaire (JSON snake_case, SPEC §8). */
+export interface BankImportReport {
+  account_id: string;
+  bank_id: string | null;
+  bank_id_mismatch: boolean;
+  period: { from: string; to: string };
+  opening_balance_mins: number;
+  closing_balance_mins: number;
+  file_transactions: number;
+  matched: BankImportMatchedEntry[];
+  created: BankImportCreatedEntry[];
+  ambiguous: BankImportAmbiguousEntry[];
+}
+
+export interface BankImportUseCases {
+  /** Importe un relevé bancaire LCL pour un compte ; applique l'import (atomique) et rapporte. */
+  importBankLcl(input: { accountId: string; text: string }): BankImportReport;
 }
 
 export interface BudgetUseCases {

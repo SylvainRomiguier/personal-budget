@@ -14,6 +14,7 @@ import type {
 } from '../../domain/entities.js';
 import type {
   AccountUseCases,
+  BankImportUseCases,
   BudgetUseCases,
   CategoryUseCases,
   GroupUseCases,
@@ -27,6 +28,8 @@ import {
   createCategorySchema,
   createGroupSchema,
   createTransactionSchema,
+  importBankLclSchema,
+  mergeTransactionsSchema,
   patchAccountSchema,
   patchNameSchema,
   patchTransactionSchema,
@@ -39,6 +42,7 @@ export interface UseCases {
   categories: CategoryUseCases;
   transactions: TransactionUseCases;
   imports: Ynab4ImportUseCases;
+  bankImports: BankImportUseCases;
   budget: BudgetUseCases;
 }
 
@@ -51,6 +55,7 @@ function accountJson(a: Account) {
     opening_balance_mins: a.openingBalanceMins,
     position: a.position,
     on_budget: a.onBudget,
+    bank_id: a.bankId,
     closed_at: a.closedAt,
   };
 }
@@ -74,6 +79,7 @@ function transactionJson(t: Transaction) {
     type: t.type,
     note: t.note,
     payee: t.payee,
+    source: t.source,
     cleared: t.cleared,
     created_at: t.createdAt,
     updated_at: t.updatedAt,
@@ -124,7 +130,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
 
   // --- import YNAB4 (U2) : registre CSV tabulé ; le corps peut dépasser 1 Mo ---
 
-  app.post('/api/import/ynab4/register', { bodyLimit: 64 * 1024 * 1024 }, async (request, reply) => {
+  app.post('/api/import/ynab4/register', { bodyLimit: 64 * 1024 * 1024 }, async (request) => {
     const body = request.body as { text?: unknown } | null;
     const text = typeof body?.text === 'string' ? body.text : undefined;
     if (text === undefined || text.trim() === '') {
@@ -135,7 +141,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
 
   // --- import YNAB4 Budget (C2) : tous les mois → budget_allocations + category_balances ---
 
-  app.post('/api/import/ynab4/budget', { bodyLimit: 64 * 1024 * 1024 }, async (request, reply) => {
+  app.post('/api/import/ynab4/budget', { bodyLimit: 64 * 1024 * 1024 }, async (request) => {
     const body = request.body as { text?: unknown } | null;
     const text = typeof body?.text === 'string' ? body.text : undefined;
     if (text === undefined || text.trim() === '') {
@@ -144,9 +150,16 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     return useCases.imports.importBudget(text);
   });
 
+  // --- import relevé bancaire LCL (SPEC §8) : corps { account_id, text } → rapport ---
+
+  app.post('/api/import/bank-lcl', { bodyLimit: 64 * 1024 * 1024 }, async (request) => {
+    const body = parseBody(importBankLclSchema, request.body);
+    return useCases.bankImports.importBankLcl({ accountId: body.account_id, text: body.text });
+  });
+
   // --- comptes (UC-01, UC-10) ---
 
-  app.get('/api/accounts', async (request, reply) => {
+  app.get('/api/accounts', async (request) => {
     const q = request.query as Record<string, unknown>;
     const accounts = useCases.accounts.listAccounts({ includeClosed: boolParam(q.include_closed) });
     return { accounts: accounts.map(accountJson) };
@@ -157,6 +170,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     const account = useCases.accounts.createAccount({
       name: body.name,
       openingBalanceMins: body.opening_balance_mins,
+      bankId: body.bank_id,
     });
     return reply.code(201).send({ account: accountJson(account) });
   });
@@ -168,6 +182,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
       name: body.name,
       openingBalanceMins: body.opening_balance_mins,
       onBudget: body.on_budget,
+      bankId: body.bank_id,
     });
     return { account: accountJson(account) };
   });
@@ -274,6 +289,12 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     if (body.payee !== undefined) patch.payee = body.payee;
     if (body.cleared !== undefined) patch.cleared = body.cleared;
     return { transaction: transactionJson(useCases.transactions.updateTransaction(id, patch)) };
+  });
+
+  // Fusion manuelle (SPEC §6.7) : combine une transaction saisie (keep) et une ligne bancaire (merge).
+  app.post('/api/transactions/merge', async (request) => {
+    const body = parseBody(mergeTransactionsSchema, request.body);
+    return { transaction: transactionJson(useCases.transactions.mergeTransactions(body.keep_id, body.merge_id)) };
   });
 
   app.delete('/api/transactions/:id', async (request, reply) => {

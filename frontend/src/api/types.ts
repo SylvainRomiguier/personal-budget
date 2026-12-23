@@ -1,6 +1,8 @@
 /** Types miroir de l'API (JSON snake_case, montants en centimes entiers). */
 
 export type TransactionType = 'expense' | 'income' | 'transfer';
+/** Origine d'une transaction : saisie manuelle ou import d'un relevé bancaire. */
+export type TransactionSource = 'manual' | 'bank';
 
 export interface Account {
   id: string;
@@ -10,6 +12,8 @@ export interface Account {
   /** YNAB4 : compte dans le budget ou hors budget. */
   on_budget: boolean;
   closed_at: string | null;
+  /** Identifiant bancaire (IBAN/RIB) saisi par l'utilisateur ; souple, valide un import de relevé. */
+  bank_id?: string | null;
 }
 
 export interface CategoryGroup {
@@ -39,6 +43,8 @@ export interface Transaction {
   payee: string | null;
   /** YNAB4 : transaction réglée ou non (pied de page du registre). */
   cleared: boolean;
+  /** Origine : 'manual' (saisie) ou 'bank' (import relevé bancaire). Absent = 'manual'. */
+  source?: TransactionSource;
   created_at: string;
   updated_at: string;
 }
@@ -89,4 +95,42 @@ export interface ReadyToAssign {
   income_mins: number;
   allocated_mins: number;
   ready_to_assign_mins: number;
+}
+
+// --- Import relevé bancaire LCL (SPEC §8) ---
+
+/** Ligne du relevé appariée à une transaction existante (mise à jour + réglée). */
+export interface BankImportMatchedEntry {
+  transaction_id: string;
+  date: string;
+  amount_mins: number;
+  enriched: string[];
+}
+
+/** Ligne du relevé ayant créé une nouvelle transaction (non classée, non réglée). */
+export interface BankImportCreatedEntry {
+  transaction_id: string;
+  date: string;
+  amount_mins: number;
+  payee: string | null;
+}
+
+/** Ligne du relevé laissée sans appariement certain (ex-æquo). */
+export interface BankImportAmbiguousEntry {
+  date: string;
+  amount_mins: number;
+  candidates: number;
+}
+
+export interface BankImportReport {
+  account_id: string;
+  bank_id: string | null;
+  bank_id_mismatch: boolean;
+  period: { from: string; to: string };
+  opening_balance_mins: number;
+  closing_balance_mins: number;
+  file_transactions: number;
+  matched: BankImportMatchedEntry[];
+  created: BankImportCreatedEntry[];
+  ambiguous: BankImportAmbiguousEntry[];
 }

@@ -14,12 +14,14 @@ export class ZodValidationError extends InvalidInputError {
 export const createAccountSchema = z.object({
   name: z.string().trim().min(1, 'Le nom du compte est requis'),
   opening_balance_mins: z.number().int().optional(),
+  bank_id: z.string().nullish(),
 });
 
 export const patchAccountSchema = z.object({
   name: z.string().trim().min(1).optional(),
   opening_balance_mins: z.number().int().optional(),
   on_budget: z.boolean().optional(),
+  bank_id: z.string().nullish(),
 });
 
 export const patchNameSchema = z.object({
@@ -50,6 +52,18 @@ export const createTransactionSchema = z.object({
 
 export const patchTransactionSchema = createTransactionSchema.partial().extend({
   cleared: z.boolean().optional(),
+});
+
+/** Corps de POST /api/import/bank-lcl : { account_id, text } (relevé bancaire LCL). */
+export const importBankLclSchema = z.object({
+  account_id: z.string().trim().min(1, 'account_id est requis'),
+  text: z.string().min(1, 'Champ « text » requis (contenu du relevé bancaire)'),
+});
+
+/** Corps de POST /api/transactions/merge : { keep_id, merge_id } (fusion manuelle). */
+export const mergeTransactionsSchema = z.object({
+  keep_id: z.string().trim().min(1, 'keep_id est requis'),
+  merge_id: z.string().trim().min(1, 'merge_id est requis'),
 });
 
 export const allocationsSchema = z.object({

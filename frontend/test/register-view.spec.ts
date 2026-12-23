@@ -29,6 +29,8 @@ vi.mock('../src/api/client.js', () => ({
     createTransaction: vi.fn(async () => ({ transaction: {} })),
     patchTransaction: vi.fn(async () => ({ transaction: {} })),
     deleteTransaction: vi.fn(async () => undefined),
+    importBankLcl: vi.fn(async () => ({ account_id: 'acc1', bank_id: null, bank_id_mismatch: false, period: { from: '', to: '' }, opening_balance_mins: 0, closing_balance_mins: 0, file_transactions: 0, matched: [], created: [], ambiguous: [] })),
+    mergeTransactions: vi.fn(async () => ({ transaction: {} })),
   },
 }));
 
@@ -61,6 +63,52 @@ beforeEach(() => {
   vi.mocked(api.createTransaction).mockResolvedValue({ transaction: {} as Transaction });
   vi.mocked(api.patchTransaction).mockResolvedValue({ transaction: {} as Transaction });
   vi.mocked(api.deleteTransaction).mockResolvedValue(undefined);
+});
+
+describe('RegisterView — import relevé bancaire + fusion (SPEC §8)', () => {
+  const bankExpense: Transaction = { id: 'b1', account_id: 'acc1', category_id: null, transfer_account_id: null, date: `${thisMonth}-10`, amount_mins: -1599, type: 'expense', note: null, payee: 'Prélèvement', cleared: false, source: 'bank', created_at: '', updated_at: '' };
+  const manualExpense: Transaction = { id: 'm1', account_id: 'acc1', category_id: 'cat1', transfer_account_id: null, date: `${thisMonth}-11`, amount_mins: -1599, type: 'expense', note: null, payee: 'Prélèvement', cleared: true, source: 'manual', created_at: '', updated_at: '' };
+
+  it('affiche le badge « à classer » sur une dépense bancaire sans enveloppe', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [bankExpense] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    expect(wrapper.text()).toContain('à classer');
+  });
+
+  it('n\'affiche pas le badge sur une dépense bancaire déjà classée', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [{ ...bankExpense, id: 'b2', category_id: 'cat1' }] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('à classer');
+  });
+
+  it('affiche la colonne de fusion et désactive Fusionner sans sélection valide', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [manualExpense, bankExpense] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    expect(wrapper.find('th.merge-col').exists()).toBe(true);
+    const btn = wrapper.find('button.merge-btn');
+    expect(btn.exists()).toBe(true);
+    expect((btn.element as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('active puis déclenche Fusionner avec exactement 1 manuelle + 1 bancaire', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [manualExpense, bankExpense] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const btn = wrapper.find('button.merge-btn');
+    expect((btn.element as HTMLButtonElement).disabled).toBe(true);
+    const checks = wrapper.findAll('td.merge-col input[type="checkbox"]');
+    expect(checks).toHaveLength(2);
+    await checks[0].setValue(true);
+    await checks[1].setValue(true);
+    await flushPromises();
+    expect((btn.element as HTMLButtonElement).disabled).toBe(false);
+    await btn.trigger('click');
+    await flushPromises();
+    expect(api.mergeTransactions).toHaveBeenCalledWith('m1', 'b1');
+  });
 });
 
 describe('RegisterView — rendu et filtres toolbar (AC-2)', () => {
