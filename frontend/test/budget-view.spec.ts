@@ -418,7 +418,7 @@ describe('BudgetView — saisie multi-chiffres des montants Budgetisé (UX-1)', 
   });
 });
 
-describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajout, TOTAL', () => {
+describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajout', () => {
   it('la recherche filtre les lignes d\'enveloppes par label', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, { cat1: 1000 });
     const wrapper = await mountView();
@@ -497,13 +497,11 @@ describe('BudgetView — CR-5 : recherche, repli, édition inline, modale d\'ajo
     expect(api.createCategory).toHaveBeenCalledWith({ group_id: 'grp2', name: 'Essence' });
   });
 
-  it('affiche une ligne TOTAL en pied de grille avec les sommes par colonne', async () => {
+  it('n\'affiche plus de ligne TOTAL en pied de grille (UX-B3)', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, { cat1: 40000 }, { cat1: 15000 });
     const wrapper = await mountView();
-    const foot = wrapper.find('tfoot .totals-row');
-    expect(foot.exists()).toBe(true);
-    expect(foot.text()).toContain(formatMins(40000));
-    expect(foot.text()).toContain(formatMins(-15000));
+    expect(wrapper.find('tfoot').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('TOTAL');
   });
 });
 

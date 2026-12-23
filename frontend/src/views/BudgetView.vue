@@ -317,18 +317,6 @@ function budgetedTotalOf(m: string): number {
   return totalAllocated(allocationsOf(m));
 }
 
-function spentTotalOf(m: string): number {
-  const b = budgets.value[m];
-  if (!b) return 0;
-  return b.groups.reduce((sum, g) => sum + g.categories.reduce((s, c) => s + c.spent_mins, 0), 0);
-}
-
-function balanceTotalOf(m: string): number {
-  const b = budgets.value[m];
-  if (!b) return 0;
-  return b.groups.reduce((sum, g) => sum + g.categories.reduce((s, c) => s + c.balance_mins, 0), 0);
-}
-
 function groupTotalsOf(groupId: string, m: string): { budgeted: number; spent: number; balance: number } {
   const b = budgets.value[m];
   const group = b?.groups.find((g) => g.group_id === groupId);
@@ -604,16 +592,6 @@ onMounted(() => {
             </template>
           </template>
         </tbody>
-        <tfoot>
-          <tr class="totals-row">
-            <th class="sticky-col">TOTAL</th>
-            <template v-for="m in months" :key="`f-${m}`">
-              <th class="num">{{ formatMins(budgetedTotalOf(m)) }}</th>
-              <th class="num">{{ formatMins(-spentTotalOf(m)) }}</th>
-              <th class="num">{{ formatMins(balanceTotalOf(m)) }}</th>
-            </template>
-          </tr>
-        </tfoot>
       </table>
     </div>
 
@@ -658,7 +636,7 @@ onMounted(() => {
 
 <style scoped>
 /* CR-1 : la vue remplit la hauteur restante avec un padding d'air (comme le registre) ;
-   la grille défile en interne (deux axes) : en-tête sticky en haut, TOTAL sticky en bas. */
+   la grille défile en interne (deux axes) : en-tête sticky en haut. */
 .budget-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px 24px; }
 .modal-body { display: flex; flex-direction: column; gap: 12px; }
 .budget-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -738,9 +716,6 @@ onMounted(() => {
 .ynab-grid td.num.zero { color: var(--muted); }
 .ynab-grid tbody tr td.num.pill-pos { background: var(--green-tint); color: var(--green); }
 .ynab-grid tbody tr td.num.pill-neg { background: var(--danger-bg); color: var(--danger); }
-/* Pied de grille : ligne TOTAL sticky en bas du conteneur de scroll. */
-.ynab-grid tfoot th { position: sticky; bottom: 0; z-index: 4; background: var(--bg); border-top: 2px solid var(--border); }
-.ynab-grid tfoot th.sticky-col { z-index: 5; background: var(--bg); }
 .chevron-btn svg { transition: transform 0.12s ease; }
 .chevron-btn.collapsed svg { transform: rotate(-90deg); }
 .label-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; text-align: left; }
