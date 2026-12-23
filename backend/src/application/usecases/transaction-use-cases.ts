@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Transaction } from '../../domain/entities.js';
 import { BusinessRuleError, InvalidInputError, NotFoundError } from '../../domain/errors.js';
-import { isMins, signedAmount, type Mins, type TransactionType } from '../../domain/value-objects/mins.js';
+import { isMins, signedAmount, type Mins } from '../../domain/value-objects/mins.js';
 import { assertValidTransfer } from '../../domain/services/transfer-service.js';
 import type { AccountRepository, CategoryRepository, TransactionFilter, TransactionRepository } from '../ports/out.js';
 import type { CreateTransactionInput, TransactionUseCases, UpdateTransactionInput } from '../ports/in.js';
@@ -34,13 +34,43 @@ export const UNKNOWN_ACCOUNT = 'unknown_account';
 export const UNKNOWN_CATEGORY = 'unknown_category';
 export const EXPENSE_WITHOUT_CATEGORY = 'expense_without_category';
 export const TRANSFER_TARGET_REQUIRED = 'transfer_target_required';
+export const MERGE_INVALID = 'merge_invalid';
 
 export class TransactionUseCasesImpl implements TransactionUseCases {
   constructor(
     private readonly transactions: TransactionRepository,
     private readonly categories: CategoryRepository,
     private readonly accounts: AccountRepository,
+    private readonly runInTransaction: <T>(fn: () => T) => T,
   ) {}
+
+  /**
+   * Fusion manuelle (SPEC §6.7) : combine une transaction saisie à la main (keep, qui garde
+   * son enveloppe) et une ligne bancaire (merge, soft-deletée). Date/montant suivent le fichier
+   * (banque, décision Q2) ; payee/note complétés si vides ; keep devient réglée (cleared=1).
+   * Toute autre combinaison (comptes différents, deux manual, deux bank) → 422.
+   */
+  mergeTransactions(keepId: string, mergeId: string): Transaction {
+    const keep = this.transactions.findById(keepId);
+    const merge = this.transactions.findById(mergeId);
+    if (!keep || keep.deletedAt !== null) throw new NotFoundError('Transaction', keepId);
+    if (!merge || merge.deletedAt !== null) throw new NotFoundError('Transaction', mergeId);
+    if (keep.accountId !== merge.accountId) {
+      throw new BusinessRuleError(MERGE_INVALID, 'La fusion exige deux transactions du même compte');
+    }
+    if (!(keep.source === 'manual' && merge.source === 'bank')) {
+      throw new BusinessRuleError(MERGE_INVALID, 'La fusion exige exactement une transaction manuelle (à conserver) et une transaction bancaire (à fusionner)');
+    }
+    const now = new Date().toISOString();
+    this.runInTransaction(() => {
+      // keep garde son enveloppe ; date/montant ← fichier (banque) ; payee/note vides complétés ; cleared=1.
+      const payee = keep.payee?.trim() ? keep.payee : merge.payee;
+      const note = keep.note?.trim() ? keep.note : merge.note;
+      this.transactions.update(keepId, { date: merge.date, amountMins: merge.amountMins, cleared: true, payee, note });
+      this.transactions.softDelete(mergeId, now);
+    });
+    return this.transactions.findById(keepId)!;
+  }
 
   createTransaction(input: CreateTransactionInput): Transaction {
     const now = new Date().toISOString();
@@ -54,6 +84,8 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       type: input.type,
       note: input.note ?? null,
       payee: null,
+      // Origine : 'manual' par défaut (saisie utilisateur) ; l'import d'un relevé bancaire passe 'bank'.
+      source: input.source ?? 'manual',
       // Une transaction créée à la main est non réglée par défaut (règle utilisateur).
       // L'import d'un fichier de rapprochement passe explicitement cleared: true.
       cleared: input.cleared ?? false,
@@ -73,6 +105,12 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
     const merged: Transaction = { ...existing };
     this.applyAndValidate(merged, patch);
     this.ensureReferencesExist(merged);
+    // Règle « enveloppe ⇒ réglée » (SPEC §6.5) : attribuer une enveloppe à une
+    // transaction bancaire d'abord non catégorisée (category_id NULL → non null) la règle
+    // (cleared = 1). Uniquement pour source='bank' ; le comportement manuel est inchangé.
+    if (existing.source === 'bank' && existing.categoryId === null && merged.categoryId !== null) {
+      merged.cleared = true;
+    }
     merged.updatedAt = new Date().toISOString();
     this.transactions.update(id, {
       accountId: merged.accountId,
@@ -137,7 +175,10 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
         // Les comptes hors budget (YNAB4 off-budget) n'exigent pas d'enveloppe ;
         // si le compte n'existe pas encore, ensureReferencesExist lèvera UNKNOWN_ACCOUNT.
         const account = this.accounts.findById(target.accountId);
-        if (!target.categoryId && account !== null && account.onBudget) {
+        // L'import d'un relevé bancaire (source='bank') contourne volontairement FR-10
+        // (SPEC §6.5) : une dépense bancaire sans enveloppe est légitime ; c'est le badge
+        // UI (§6.6) qui invite à catégoriser, pas un blocage.
+        if (!target.categoryId && account !== null && account.onBudget && target.source !== 'bank') {
           throw new BusinessRuleError(EXPENSE_WITHOUT_CATEGORY, 'Une dépense d\'un compte du budget exige une enveloppe (category_id)');
         }
         break;

@@ -4,7 +4,7 @@
 import type { SqlDatabase } from '../database.js';
 import type { Transaction } from '../../../domain/entities.js';
 import type { TransactionFilter, TransactionRepository } from '../../../application/ports/out.js';
-import type { Mins, TransactionType } from '../../../domain/value-objects/mins.js';
+import type { TransactionSource, TransactionType } from '../../../domain/value-objects/mins.js';
 
 interface TransactionRow {
   id: string;
@@ -16,6 +16,7 @@ interface TransactionRow {
   type: TransactionType;
   note: string | null;
   payee: string | null;
+  source: TransactionSource;
   cleared: number;
   deleted_at: string | null;
   created_at: string;
@@ -33,6 +34,7 @@ function toTransaction(row: TransactionRow): Transaction {
     type: row.type,
     note: row.note,
     payee: row.payee,
+    source: row.source,
     cleared: row.cleared === 1,
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
@@ -54,12 +56,12 @@ export class SqliteTransactionRepository implements TransactionRepository {
   insert(t: Transaction): void {
     this.db
       .prepare(
-        `INSERT INTO transactions (id, account_id, category_id, transfer_account_id, date, amount_mins, type, note, payee, cleared, deleted_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO transactions (id, account_id, category_id, transfer_account_id, date, amount_mins, type, note, payee, source, cleared, deleted_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         t.id, t.accountId, t.categoryId, t.transferAccountId, t.date,
-        t.amountMins, t.type, t.note, t.payee, t.cleared ? 1 : 0, t.deletedAt, t.createdAt, t.updatedAt,
+        t.amountMins, t.type, t.note, t.payee, t.source, t.cleared ? 1 : 0, t.deletedAt, t.createdAt, t.updatedAt,
       );
   }
 
@@ -73,7 +75,8 @@ export class SqliteTransactionRepository implements TransactionRepository {
       type: patch.type,
       note: patch.note,
       payee: patch.payee,
-      cleared: patch.cleared !== undefined ? (patch.cleared ? 1 : 0) : undefined,
+      source: patch.source,
+      cleared: patch.cleared === undefined ? undefined : Number(patch.cleared),
       deleted_at: patch.deletedAt,
       updated_at: patch.updatedAt,
     };
@@ -131,7 +134,8 @@ export class SqliteTransactionRepository implements TransactionRepository {
       where.push('(unicode_lower(note) LIKE \'%\' || unicode_lower(?) || \'%\' OR unicode_lower(payee) LIKE \'%\' || unicode_lower(?) || \'%\')');
       params.push(filter.q, filter.q);
     }
-    const sql = `SELECT * FROM transactions ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY date DESC, created_at DESC, id DESC`;
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const sql = `SELECT * FROM transactions ${whereSql} ORDER BY date DESC, created_at DESC, id DESC`;
     return (this.db.prepare(sql).all(...params) as TransactionRow[]).map(toTransaction);
   }
 }

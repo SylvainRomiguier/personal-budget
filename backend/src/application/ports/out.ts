@@ -8,7 +8,7 @@ import type { Mins, TransactionType } from '../../domain/value-objects/mins.js';
 
 export interface AccountRepository {
   insert(account: Account): void;
-  update(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean }): void;
+  update(id: string, patch: { name?: string; openingBalanceMins?: Mins; onBudget?: boolean; bankId?: string | null }): void;
   close(id: string, closedAt: string): void;
   list(opts: { includeClosed?: boolean }): Account[];
   findById(id: string): Account | null;

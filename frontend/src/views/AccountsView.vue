@@ -11,18 +11,35 @@ onMounted(() => { void store.init(); });
 // --- comptes ---
 const newAccountName = ref('');
 const newAccountBalance = ref('0');
+const newAccountBankId = ref('');
 const renamingAccount = ref<string | null>(null);
 const renameAccountText = ref('');
+const editingBankId = ref<string | null>(null);
+const bankIdText = ref('');
 
 async function addAccount(): Promise<void> {
   if (!newAccountName.value.trim()) return;
   const mins = parseAmountInput(newAccountBalance.value) ?? 0;
   try {
-    await store.createAccount(newAccountName.value.trim(), mins);
+    await store.createAccount(newAccountName.value.trim(), mins, newAccountBankId.value.trim() || null);
     newAccountName.value = '';
     newAccountBalance.value = '0';
+    newAccountBankId.value = '';
   } catch (e) {
     store.error = e instanceof Error ? e.message : String(e);
+  }
+}
+
+function startEditBankId(id: string, bankId: string | null | undefined): void {
+  editingBankId.value = id;
+  bankIdText.value = bankId ?? '';
+}
+
+async function confirmEditBankId(id: string): Promise<void> {
+  try {
+    await store.updateAccount(id, { bank_id: bankIdText.value.trim() || null });
+  } finally {
+    editingBankId.value = null;
   }
 }
 
@@ -147,6 +164,10 @@ async function confirmRenameGroup(id: string): Promise<void> {
           <input id="acc-balance" class="num" type="text" inputmode="decimal" v-model="newAccountBalance" placeholder="0" />
         </div>
         <div>
+          <label for="acc-bank-id">Identifiant bancaire (facultatif)</label>
+          <input id="acc-bank-id" type="text" v-model="newAccountBankId" placeholder="IBAN / RIB — valide les imports de relevé" />
+        </div>
+        <div>
           <button type="submit" class="icon-btn" aria-label="Ajouter un compte" title="Ajouter un compte">
             <IconAction name="plus" :size="18" />
           </button>
@@ -155,7 +176,7 @@ async function confirmRenameGroup(id: string): Promise<void> {
       <p v-if="store.accounts.length === 0" class="muted">Aucun compte.</p>
       <table v-else class="banded banded-teal">
         <thead>
-          <tr><th>Nom</th><th class="num">Solde initial</th><th>État</th><th class="actions-col">Actions</th></tr>
+          <tr><th>Nom</th><th>Identifiant bancaire</th><th class="num">Solde initial</th><th>État</th><th class="actions-col">Actions</th></tr>
         </thead>
         <tbody>
           <tr v-for="a in store.accounts" :key="a.id">
@@ -167,6 +188,18 @@ async function confirmRenameGroup(id: string): Promise<void> {
                 </button>
               </template>
               <template v-else>{{ a.name }}</template>
+            </td>
+            <td>
+              <template v-if="editingBankId === a.id">
+                <input type="text" v-model="bankIdText" @keyup.enter="confirmEditBankId(a.id)" @keyup.esc="editingBankId = null" aria-label="Identifiant bancaire" />
+                <button type="button" class="icon-btn" aria-label="Valider l'identifiant bancaire" title="Valider" @click="confirmEditBankId(a.id)">
+                  <IconAction name="check" />
+                </button>
+              </template>
+              <template v-else>
+                <span v-if="!a.closed_at" class="bank-id-edit" title="Modifier l'identifiant bancaire" @click="startEditBankId(a.id, a.bank_id)">{{ a.bank_id || '—' }}</span>
+                <span v-else class="muted">{{ a.bank_id || '—' }}</span>
+              </template>
             </td>
             <td class="num">{{ formatMins(a.opening_balance_mins) }}</td>
             <td>
@@ -266,3 +299,8 @@ async function confirmRenameGroup(id: string): Promise<void> {
     </div>
   </section>
 </template>
+
+<style scoped>
+.bank-id-edit { cursor: pointer; }
+.bank-id-edit:hover { text-decoration: underline dotted; }
+</style>

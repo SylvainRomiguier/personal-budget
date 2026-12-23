@@ -166,6 +166,30 @@ classement des comptes (dans le budget / hors budget / clôturés) vient des lis
 `.env` ci-dessus ; les transferts miroirs sont fusionnés et les ré-imports sont
 dédupliqués par empreinte (aucun doublon).
 
+### 8. Import d'un relevé bancaire LCL
+
+Le registre d'un compte (`/compte/:id`) permet d'importer un relevé bancaire LCL
+(export CSV : séparateur `;`, décimale française `1234,56`, UTF-8 BOM, lignes de
+solde ouverture/clôture encadrant les transactions) :
+
+- **« Importer un relevé »** (barre d'outils du registre) : sélectionnez le fichier
+  exporté. L'import est **atomique** (une seule transaction SQLite) et **idempotent**
+  (ré-importer le même relevé n'ajoute pas de doublon : les lignes déjà présentes sont
+  apparier). Un avertissement non bloquant s'affiche si l'identifiant bancaire du
+  compte (`bank_id`) diffère de celui du fichier.
+- **Appariement automatique** : une ligne du fichier est rapprochée d'une transaction
+  existante du même compte si **montant identique + date à ±3 jours + libellé proche**.
+  En cas d'appariement, la transaction existante est mise à jour (bénéficiaire/note
+  vides complétés, jamais écrasés) et marquée **réglée**.
+- **Lignes créées** : les lignes sans correspondance sont créées comme dépenses
+  **non classées** et **non réglées**, avec le badge **« à classer »** tant qu'aucune
+  enveloppe ne leur est assignée.
+- **Fusion manuelle** : cochez exactement **une transaction existante + une ligne
+  importée** (colonnes de sélection), puis **« Fusionner »**. La transaction existante
+  conserve son enveloppe et devient réglée ; la ligne importée est supprimée (soft).
+- **Identifiant bancaire** (`bank_id`) : champ optionnel du compte (page Comptes,
+  éditable en place), utilisé pour l'avertissement doux à l'import.
+
 ## Architecture (for contributors)
 
 Hexagonal architecture in `backend/`: `domain/` (pure business logic, no

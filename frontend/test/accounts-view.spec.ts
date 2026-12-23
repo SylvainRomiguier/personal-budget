@@ -80,8 +80,18 @@ describe('AccountsView — icônes et lisibilité (CR-4 FR-15)', () => {
     await wrapper.find('button[aria-label="Ajouter un compte"]').trigger('submit');
     await flushPromises();
 
-    expect(api.createAccount).toHaveBeenCalledWith({ name: 'Courant', opening_balance_mins: 0 });
+    expect(api.createAccount).toHaveBeenCalledWith({ name: 'Courant', opening_balance_mins: 0, bank_id: null });
     expect(wrapper.text()).toContain('Compte « Courant » ajouté');
+  });
+
+  it('créer un compte avec un identifiant bancaire l\'envoie à l\'API', async () => {
+    const wrapper = mount(AccountsView);
+    await flushPromises();
+    await wrapper.find('#acc-name').setValue('LCL');
+    await wrapper.find('#acc-bank-id').setValue('12345678901');
+    await wrapper.find('button[aria-label="Ajouter un compte"]').trigger('submit');
+    await flushPromises();
+    expect(api.createAccount).toHaveBeenCalledWith({ name: 'LCL', opening_balance_mins: 0, bank_id: '12345678901' });
   });
 
   it('clôturer un compte appelle l\'API', async () => {

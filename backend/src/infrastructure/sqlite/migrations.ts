@@ -125,4 +125,17 @@ CREATE TABLE category_balances (
 );
 `;
 
-export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE, MIGRATIONS_006_CATEGORY_BALANCES];
+/**
+ * v7 : import d'un relevé bancaire LCL + réconciliation (SPEC.md « Import relevé bancaire »).
+ *  - accounts.bank_id : référence du compte côté banque (ex. « 03000 911557J »), optionnelle ;
+ *    sert à valider (avertissement doux) qu'un fichier importé appartient bien au compte.
+ *  - transactions.source : origine de la ligne — 'manual' (saisie utilisateur, défaut) ou 'bank'
+ *    (créée par l'import d'un relevé). Pilote le badge « à catégoriser », la règle
+ *    « enveloppe ⇒ réglée » et l'éligibilité à la fusion manuelle.
+ */
+export const MIGRATIONS_007_BANK_RECONCILIATION = `
+ALTER TABLE accounts ADD COLUMN bank_id TEXT;
+ALTER TABLE transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','bank'));
+`;
+
+export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE, MIGRATIONS_006_CATEGORY_BALANCES, MIGRATIONS_007_BANK_RECONCILIATION];

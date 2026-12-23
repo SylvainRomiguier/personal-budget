@@ -2,7 +2,7 @@
  * Entités du domaine — interfaces pures (aucune dépendance).
  * Les montants sont des entiers en centimes (Mins).
  */
-import type { Mins, TransactionType } from './value-objects/mins.js';
+import type { Mins, TransactionSource, TransactionType } from './value-objects/mins.js';
 
 export interface Account {
   id: string;
@@ -11,6 +11,8 @@ export interface Account {
   position: number;
   /** YNAB4 : compte dans le budget (1) ou hors budget (0). Source de vérité unique (handoff §6). */
   onBudget: boolean;
+  /** Référence du compte côté banque (ex. « 03000 911557J »), optionnelle — import d'un relevé bancaire. */
+  bankId: string | null;
   closedAt: string | null;
 }
 
@@ -39,6 +41,8 @@ export interface Transaction {
   type: TransactionType;
   note: string | null;
   payee: string | null;
+  /** Origine de la ligne : 'manual' (saisie) ou 'bank' (import d'un relevé). SPEC « Import relevé bancaire ». */
+  source: TransactionSource;
   /** YNAB4 : transaction réglée (1) ou non (0). Le pied de page du registre dérive de ce drapeau. */
   cleared: boolean;
   deletedAt: string | null;
