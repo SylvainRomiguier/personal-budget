@@ -1,7 +1,7 @@
 /**
  * Store Pinia — état global (comptes, groupes, enveloppes, mois sélectionné).
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { api } from '../api/client.js';
 import type {
@@ -30,6 +30,36 @@ export const useBudgetStore = defineStore('budget', () => {
   const info = ref<string | null>(null);
   const bankReport = ref<BankImportReport | null>(null);
   const netWorth = ref<NetWorthReport | null>(null);
+
+  // Densité partagée registre + budget (budget-density) : clé unique pb.density,
+  // migration silencieuse depuis l'ancienne clé pb.register.density au premier
+  // chargement (le store est créé une seule fois par session d'app).
+  const DENSITY_KEY = 'pb.density';
+  const LEGACY_DENSITY_KEY = 'pb.register.density';
+  function loadDensity(): boolean {
+    try {
+      const v = localStorage.getItem(DENSITY_KEY);
+      if (v !== null) return v === '1';
+      const legacy = localStorage.getItem(LEGACY_DENSITY_KEY);
+      if (legacy !== null) {
+        const val = legacy === '1';
+        localStorage.setItem(DENSITY_KEY, val ? '1' : '0');
+        localStorage.removeItem(LEGACY_DENSITY_KEY);
+        return val;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+  const denseMode = ref(loadDensity());
+  watch(denseMode, (v) => {
+    try {
+      localStorage.setItem(DENSITY_KEY, v ? '1' : '0');
+    } catch {
+      /* stockage indisponible */
+    }
+  });
 
   const openAccounts = computed(() => accounts.value.filter((a) => a.closed_at === null));
   const activeCategories = computed(() => categories.value.filter((c) => c.deleted_at === null));
@@ -202,7 +232,7 @@ export const useBudgetStore = defineStore('budget', () => {
   }
 
   return {
-    accounts, allAccounts, groups, categories, transactions, month, budget, readyToAssign, error, info, bankReport, netWorth,
+    accounts, allAccounts, groups, categories, transactions, month, budget, readyToAssign, error, info, bankReport, netWorth, denseMode,
     openAccounts, activeCategories,
     init, setMonth, loadMonthData, loadTransactions, loadNetWorth,
     addTransaction, updateTransaction, removeTransaction, mergeTransactions, importBankFile,

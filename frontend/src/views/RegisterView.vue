@@ -11,6 +11,7 @@ import { useBudgetStore } from '../stores/budget.js';
 import { accountBalanceMins } from '../utils/balance.js';
 import { formatMins, parseAmountInput } from '../utils/money.js';
 import { currentDateKey, currentMonthKey, shiftMonth } from '../utils/dates.js';
+import { normalize } from '../utils/fuzzy.js';
 import IconAction from '../components/IconAction.vue';
 import AppModal from '../components/AppModal.vue';
 import AppAlerts from '../components/AppAlerts.vue';
@@ -35,12 +36,11 @@ const datePreset = ref<DatePreset>('all');
 // --- SPEC C3 : contrôles de colonnes persistés (localStorage, clés préfixées pb.) ---
 const colWidths = ref<Partial<Record<ResizableCol, number>>>({});
 const visibleCols = ref({ category: true, note: true });
-const denseMode = ref(false);
+// Densité : état partagé du store (pb.density, partagé avec BudgetView) — pas de ref locale.
 const colsOpen = ref(false);
 
 const WIDTH_KEY = (id: string): string => `pb.register.cols.${id}`;
 const VIS_KEY = 'pb.register.cols.visible';
-const DENSITY_KEY = 'pb.register.density';
 
 function loadPrefs(): void {
   try {
@@ -53,11 +53,6 @@ function loadPrefs(): void {
     if (v && typeof v === 'object') visibleCols.value = { category: v.category !== false, note: v.note !== false };
   } catch {
     /* conserve les défauts */
-  }
-  try {
-    denseMode.value = localStorage.getItem(DENSITY_KEY) === '1';
-  } catch {
-    /* conserve le défaut */
   }
 }
 
@@ -85,13 +80,6 @@ watch(visibleCols, (v) => {
     /* stockage indisponible */
   }
 }, { deep: true });
-watch(denseMode, (v) => {
-  try {
-    localStorage.setItem(DENSITY_KEY, v ? '1' : '0');
-  } catch {
-    /* stockage indisponible */
-  }
-});
 
 const hasCustomWidths = computed(() => Object.keys(colWidths.value).length > 0);
 
@@ -210,6 +198,23 @@ const envelopeOptions = computed(() =>
       .map((c) => ({ id: c.id, label: c.name, groupLabel: g.name })),
   ),
 );
+
+// Bénéficiaires connus (payee-fuzzy) : distincts, non vides, dédupliqués en
+// insensible casse/accents (première écriture conservée), triés 'fr'. L'id est le
+// libellé : en saisie libre la valeur validée est le texte tapé (ou l'id d'une
+// option existante, aligné par FuzzyCombobox) — pas d'identifiant persistant.
+const payeeOptions = computed(() => {
+  const byKey = new Map<string, string>();
+  for (const t of store.transactions) {
+    const payee = t.payee?.trim();
+    if (!payee) continue;
+    const key = normalize(payee);
+    if (!byKey.has(key)) byKey.set(key, payee);
+  }
+  return [...byKey.values()]
+    .sort((a, b) => a.localeCompare(b, 'fr'))
+    .map((payee) => ({ id: payee, label: payee }));
+});
 
 // Compte destination (transferts) : comptes ouverts hors compte courant.
 const accountOptions = computed(() =>
@@ -554,9 +559,9 @@ onMounted(() => {
         <button
           type="button"
           class="secondary"
-          :aria-pressed="denseMode"
+          :aria-pressed="store.denseMode"
           title="Densité des lignes (compact / normal)"
-          @click="denseMode = !denseMode"
+          @click="store.denseMode = !store.denseMode"
         >
           Densité
         </button>
@@ -564,7 +569,7 @@ onMounted(() => {
 
       <!-- AC1.4 : conteneur de scroll accessible au clavier -->
       <div class="register-scroll" tabindex="0" role="region" aria-label="Transactions du compte">
-        <table class="register" :class="{ dense: denseMode }">
+        <table class="register" :class="{ dense: store.denseMode }">
           <thead>
             <tr>
               <th v-if="hasBankRows" class="merge-col" title="Sélectionner pour fusionner" />
@@ -594,7 +599,13 @@ onMounted(() => {
                 <input type="date" aria-label="Date" v-model="draft.date" />
               </td>
               <td>
-                <input type="text" aria-label="Bénéficiaire" placeholder="Bénéficiaire" v-model="draft.payee" />
+                <FuzzyCombobox
+                  label="Bénéficiaire"
+                  :options="payeeOptions"
+                  :model-value="draft.payee"
+                  allow-free-entry
+                  @update:model-value="draft.payee = $event"
+                />
               </td>
               <td v-if="visibleCols.category" class="cell-editor">
                 <select aria-label="Type" :value="draft.type" @change="onDraftTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
@@ -653,7 +664,15 @@ onMounted(() => {
               <td v-else class="date-col nowrap editable" title="Modifier la date" @click="startEdit(t, 'date')">{{ t.date }}</td>
 
               <td v-if="isEditing(t, 'payee')">
-                <input type="text" aria-label="Bénéficiaire" v-model="editText" @keydown.enter="commitText('payee')" @blur="commitText('payee')" @keydown.esc="cancelEdit" />
+                <FuzzyCombobox
+                  label="Bénéficiaire"
+                  :options="payeeOptions"
+                  :model-value="editText"
+                  allow-free-entry
+                  @update:model-value="editText = $event"
+                  @change="commitText('payee')"
+                  @keydown.esc="cancelEdit"
+                />
               </td>
               <td v-else class="editable" title="Modifier le bénéficiaire" @click="startEdit(t, 'payee')">{{ t.payee ?? '' }}</td>
 

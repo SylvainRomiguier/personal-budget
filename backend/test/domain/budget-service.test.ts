@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   monthIncomeMins,
+  envelopeIncomeMins,
   spentByCategoryMins,
   readyToAssignMins,
   accountBalanceMins,
@@ -42,6 +43,30 @@ describe('BudgetService — revenus, dépenses, RTA (FR-17/18)', () => {
       tx({ type: 'expense', amountMins: -1000, date: '2026-03-10' }),
     ];
     expect(monthIncomeMins(transactions, period)).toBe(250000);
+  });
+
+  it('envelopeIncomeMins : revenus catégorisés Income this/next ; non catégorisé et dépense exclus', () => {
+    const categories = [
+      { id: 'inc-this', name: 'Income:Available this month' },
+      { id: 'inc-next', name: 'Income:Available next month' },
+      { id: 'cat1', name: 'Courses' },
+    ];
+    const transactions = [
+      tx({ type: 'income', amountMins: 100000, categoryId: 'inc-this', date: '2026-03-10' }),
+      tx({ type: 'income', amountMins: 20000, categoryId: 'inc-next', date: '2026-03-10' }),
+      tx({ type: 'income', amountMins: 99999, categoryId: null, date: '2026-03-10' }), // non catégorisé : exclu
+      tx({ type: 'income', amountMins: 88888, categoryId: 'cat1', date: '2026-03-10' }), // autre enveloppe : exclu
+      tx({ type: 'expense', amountMins: -5000, categoryId: 'inc-this', date: '2026-03-10' }), // dépense : exclue
+      tx({ type: 'income', amountMins: 77777, categoryId: 'inc-this', date: '2026-04-01' }), // autre mois
+      tx({ type: 'income', amountMins: 66666, categoryId: 'inc-this', date: '2026-03-10', deletedAt: 'x' }),
+    ];
+    expect(envelopeIncomeMins(transactions, period, categories)).toEqual({ incomeThisMins: 100000, incomeNextMins: 20000 });
+  });
+
+  it('envelopeIncomeMins : transfert catégorisé dans une enveloppe Income compte comme revenu', () => {
+    const categories = [{ id: 'inc-this', name: 'Income:Available this month' }];
+    const transactions = [tx({ type: 'transfer', amountMins: 30000, categoryId: 'inc-this', date: '2026-03-10' })];
+    expect(envelopeIncomeMins(transactions, period, categories)).toEqual({ incomeThisMins: 30000, incomeNextMins: 0 });
   });
 
   it('spentByCategoryMins agrège les dépenses du mois par enveloppe (valeur absolue)', () => {

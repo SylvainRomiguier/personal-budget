@@ -44,7 +44,7 @@ function nextMonth(): void {
       <div class="kpi kpi--green">
         <span class="icon-badge ib-green"><IconAction name="wallet" :size="20" /></span>
         <div>
-          <p class="label">Ready to Assign</p>
+          <p class="label">À budgéter</p>
           <p class="value" :class="{ negative: rtaNegative, positive: !rtaNegative }">{{ formatMins(rta) }}</p>
         </div>
       </div>
@@ -72,7 +72,7 @@ function nextMonth(): void {
     </div>
 
     <p v-if="rtaNegative" class="alert warn" role="alert">
-      ⚠️ Vous avez alloué plus que vos revenus ce mois-ci — le Ready to Assign est négatif. Rien n'est bloqué, mais ça mérite votre attention.
+      ⚠️ Vous avez alloué plus que vos revenus ce mois-ci — l'« À budgéter » est négatif. Rien n'est bloqué, mais ça mérite votre attention.
     </p>
 
     <div class="card card--teal">

@@ -461,6 +461,15 @@ onMounted(() => {
       </div>
       <div class="toolbar-controls">
         <input type="search" v-model="search" placeholder="Rechercher…" aria-label="Rechercher une enveloppe" />
+        <button
+          type="button"
+          class="secondary"
+          :aria-pressed="store.denseMode"
+          title="Densité des lignes (compact / normal)"
+          @click="store.denseMode = !store.denseMode"
+        >
+          Densité
+        </button>
         <button type="button" @click="openAdd">+ Ajouter une enveloppe</button>
       </div>
     </div>
@@ -489,7 +498,7 @@ onMounted(() => {
     </div>
 
     <div class="grid-scroll">
-      <table class="ynab-grid">
+      <table class="ynab-grid" :class="{ dense: store.denseMode }">
         <thead>
           <tr>
             <th class="sticky-col">
@@ -553,7 +562,7 @@ onMounted(() => {
                   <input type="text" v-model="editingGroup.text" @keyup.enter="confirmEditGroup" @keyup.esc="editingGroup = null" aria-label="Nouveau nom du groupe" />
                   <button type="button" class="icon-btn" aria-label="Valider le nouveau nom" title="Valider le nouveau nom" @click="confirmEditGroup"><IconAction name="check" /></button>
                 </template>
-                <button v-else type="button" class="label-link" @click="startEditGroup(r.group.group_id, r.group.name)">{{ r.group.name }}</button>
+                <button v-else type="button" class="label-link" :title="r.group.name" @click="startEditGroup(r.group.group_id, r.group.name)">{{ r.group.name }}</button>
               </td>
               <template v-for="m in months" :key="`g-${r.group.group_id}-${m}`">
                 <td class="num" :class="[amountClass(groupTotalsOf(r.group.group_id, m).budgeted), { 'focused-col': m === focusedMonth }]"><strong>{{ formatMinsDash(groupTotalsOf(r.group.group_id, m).budgeted) }}</strong></td>
@@ -568,7 +577,7 @@ onMounted(() => {
                     <input type="text" v-model="editingCat.text" @keyup.enter="confirmEditCat" @keyup.esc="editingCat = null" :aria-label="`Nouveau nom pour ${c.name}`" />
                     <button type="button" class="icon-btn" aria-label="Valider le nouveau nom" title="Valider le nouveau nom" @click="confirmEditCat"><IconAction name="check" /></button>
                   </template>
-                  <button v-else type="button" class="label-link" @click="startEditCat(c.category_id, c.name)">
+                  <button v-else type="button" class="label-link" :title="catDisplayName(c.name, r.group.name)" @click="startEditCat(c.category_id, c.name)">
                     {{ catDisplayName(c.name, r.group.name) }}
                     <span v-if="c.deleted" class="badge">supprimée</span>
                   </button>
@@ -716,6 +725,9 @@ onMounted(() => {
    d'App.vue (th, td { padding: 8px 10px }) n'est pas modifié. */
 .ynab-grid td,
 .ynab-grid th { padding-top: 4px; padding-bottom: 4px; }
+/* Densité compacte partagée (pb.density) : cellules resserrées, police réduite. */
+.ynab-grid.dense td,
+.ynab-grid.dense th { padding: 2px 6px; font-size: 0.85rem; }
 /* Saisie des montants : cellule transparente au repos, bordure au survol, anneau au focus.
    UX-B2 : taille de police uniforme avec les autres cellules du corps (herit 1 rem). */
 .ynab-grid td.num input.num { width: 100%; padding: 2px 6px; font-size: inherit; border-color: transparent; background: transparent; }
@@ -727,7 +739,8 @@ onMounted(() => {
 .ynab-grid tbody tr td.num.pill-neg { background: var(--danger-bg); color: var(--danger); }
 .chevron-btn svg { transition: transform 0.12s ease; }
 .chevron-btn.collapsed svg { transform: rotate(-90deg); }
-.label-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; text-align: left; }
+/* Mono-ligne tronquée (budget-ellipsis) : le nom complet reste accessible via :title. */
+.label-link { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; text-align: left; }
 .label-link:hover { color: var(--accent); }
 
 /* En-tête de mois façon YNAB4 : lignes empilées (Revenus de…, Budgété en…,

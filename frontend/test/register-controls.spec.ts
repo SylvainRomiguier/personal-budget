@@ -71,7 +71,26 @@ describe('RegisterView — contrôles de colonnes (SPEC C3)', () => {
     await wrapper.findAll('.register-toolbar button').find((b) => b.text() === 'Densité')!.trigger('click');
     await flushPromises();
     expect(wrapper.find('table.register').classes()).toContain('dense');
-    expect(localStorage.getItem('pb.register.density')).toBe('1');
+    expect(localStorage.getItem('pb.density')).toBe('1');
+    expect(localStorage.getItem('pb.register.density')).toBeNull();
+  });
+
+  it('migration silencieuse : pb.register.density → pb.density au premier chargement', async () => {
+    localStorage.setItem('pb.register.density', '1');
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    expect(wrapper.find('table.register').classes()).toContain('dense');
+    expect(localStorage.getItem('pb.density')).toBe('1');
+    expect(localStorage.getItem('pb.register.density')).toBeNull();
+  });
+
+  it('pb.density prime sur l\'ancienne clé au chargement', async () => {
+    localStorage.setItem('pb.density', '0');
+    localStorage.setItem('pb.register.density', '1');
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    expect(wrapper.find('table.register').classes()).not.toContain('dense');
+    expect(localStorage.getItem('pb.density')).toBe('0');
   });
 
   it('les colonnes R et Date sont figées (sticky) et l\'en-tête sticky est rendu (AC2.3/AC2.4)', async () => {

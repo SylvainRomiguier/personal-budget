@@ -286,7 +286,7 @@ const INCOME_NEXT_ENV = 'Income:Available next month';
  * modèle fusionne chaque paire miroire en un seul mouvement de type « transfer » en
  * conservant le côté catégorisé : ces lignes comptent donc aussi comme revenu.
  */
-function envelopeIncomeMins(
+export function envelopeIncomeMins(
   transactions: readonly Transaction[],
   period: MonthPeriod,
   categories: readonly { id: string; name: string }[],

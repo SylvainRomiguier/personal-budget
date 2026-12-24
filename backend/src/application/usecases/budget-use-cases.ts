@@ -7,7 +7,7 @@ import { MonthPeriod } from '../../domain/value-objects/month-period.js';
 import {
   buildMonthBudgetView,
   carryoverBalanceMins,
-  monthIncomeMins,
+  envelopeIncomeMins,
   readyToAssignMins,
   type MonthBudgetView,
 } from '../../domain/services/budget-service.js';
@@ -19,6 +19,12 @@ import type {
   TransactionRepository,
 } from '../ports/out.js';
 import type { BudgetUseCases } from '../ports/in.js';
+
+/** Décale une clé YYYY-MM d'un nombre de mois (bornes d'année incluses). */
+function shiftMonthKey(key: string, delta: number): string {
+  const idx = Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1 + delta;
+  return `${String(Math.floor(idx / 12)).padStart(4, '0')}-${String((idx % 12) + 1).padStart(2, '0')}`;
+}
 
 /** Mois civil courant (YYYY-MM, fuseau local) — borne « passé vs courant/future » par défaut. */
 function systemCurrentMonth(): string {
@@ -94,7 +100,15 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
 
   readyToAssign(month: string): { month: string; incomeMins: Mins; allocatedMins: Mins; readyToAssignMins: Mins } {
     const period = MonthPeriod.parse(month);
-    const incomeMins = monthIncomeMins(this.transactions.list({}), period);
+    // Base YNAB4 (AC-R2) : income = this(M) + next(M−1) — seuls les revenus
+    // catégorisés dans les enveloppes Income comptent ; un revenu non catégorisé
+    // n'est pas compté. (totals.income_mins de buildMonthBudgetView inchangé.)
+    const transactions = this.transactions.list({});
+    const categories = this.categories.listCategories({ includeDeleted: true });
+    const prevKey = shiftMonthKey(period.key, -1);
+    const incomeMins =
+      envelopeIncomeMins(transactions, period, categories).incomeThisMins +
+      envelopeIncomeMins(transactions, MonthPeriod.parse(prevKey), categories).incomeNextMins;
     const allocatedMins = this.allocations
       .listForMonth(period.key)
       .reduce((sum, a) => sum + a.allocatedMins, 0);
