@@ -134,3 +134,17 @@ export interface BankImportReport {
   created: BankImportCreatedEntry[];
   ambiguous: BankImportAmbiguousEntry[];
 }
+
+/** Rapport « Valeur nette » façon YNAB4 — série mensuelle (SPEC.md §5). */
+export interface NetWorthPoint {
+  month: string; // YYYY-MM
+  assets_mins: number;
+  debts_mins: number;
+  net_worth_mins: number;
+}
+
+export interface NetWorthReport {
+  months: NetWorthPoint[];
+  /** Agrégats de la légende (dernier mois de la série). */
+  totals: { assets_mins: number; debts_mins: number; net_worth_mins: number };
+}

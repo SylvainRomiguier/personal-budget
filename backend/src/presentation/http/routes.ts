@@ -18,6 +18,7 @@ import type {
   BudgetUseCases,
   CategoryUseCases,
   GroupUseCases,
+  ReportUseCases,
   TransactionUseCases,
   Ynab4ImportUseCases,
 } from '../../application/ports/in.js';
@@ -44,6 +45,7 @@ export interface UseCases {
   imports: Ynab4ImportUseCases;
   bankImports: BankImportUseCases;
   budget: BudgetUseCases;
+  reports: ReportUseCases;
 }
 
 // --- sérialisation JSON (snake_case, montants *_mins) ---
@@ -365,6 +367,32 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
           deleted: c.deleted,
         })),
       })),
+    };
+  });
+
+  // --- rapport « Valeur nette » façon YNAB4 (SPEC.md §5) : série mensuelle ---
+
+  app.get('/api/reports/net-worth', async (request) => {
+    const q = request.query as Record<string, unknown>;
+    const from = strParam(q.from);
+    const to = strParam(q.to);
+    const accounts =
+      q.accounts === undefined || q.accounts === null || String(q.accounts) === ''
+        ? undefined
+        : String(q.accounts).split(',').filter((s) => s !== '');
+    const view = useCases.reports.netWorth(from, to, accounts);
+    return {
+      months: view.months.map((m) => ({
+        month: m.month,
+        assets_mins: m.assetsMins,
+        debts_mins: m.debtsMins,
+        net_worth_mins: m.netWorthMins,
+      })),
+      totals: {
+        assets_mins: view.totals.assetsMins,
+        debts_mins: view.totals.debtsMins,
+        net_worth_mins: view.totals.netWorthMins,
+      },
     };
   });
 

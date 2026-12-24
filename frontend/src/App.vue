@@ -14,7 +14,8 @@ const theme = useThemeStore();
 onMounted(() => theme.apply());
 
 // AC1.1/AC1.2 : vues data = canvas pleine largeur ; autres vues = colonne de lecture centrée.
-const mainClass = computed(() => (['register', 'budget'].includes(String(route.name)) ? 'canvas' : 'reading'));
+// « report » rejoint le canvas : la vue Rapports (onglets + chart Valeur nette) occupe toute la largeur.
+const mainClass = computed(() => (['register', 'budget', 'report'].includes(String(route.name)) ? 'canvas' : 'reading'));
 </script>
 
 <template>
@@ -79,6 +80,14 @@ const mainClass = computed(() => (['register', 'budget'].includes(String(route.n
   --rail-empty: #a9d4e2;
   --rail-negative: #ffb3ab;
   --on-band: #ffffff;
+  /* Rapport YNAB4 « Valeur nette » (SPEC.md §6) : chart + panneau sombre, constants dans les deux thèmes. */
+  --ynab-debt: #e0502e;
+  --ynab-asset: #a6d3e2;
+  --ynab-line: #5c7c8c;
+  --ynab-area: #f1f1da;
+  --ynab-panel: #4d5b66;
+  --ynab-panel-text: #f2f6f8;
+  --ynab-panel-muted: #b9c6cf;
 }
 
 /* ---- SPEC C6 : thème sombre (overrides de tokens uniquement ; aucun changement de layout) ---- */

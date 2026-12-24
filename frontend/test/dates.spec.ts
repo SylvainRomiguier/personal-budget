@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shiftMonth, monthLabel, lastDayOfMonth, currentMonthKey, currentDateKey } from '../src/utils/dates.js';
+import { shiftMonth, monthLabel, axisMonthLabel, lastDayOfMonth, currentMonthKey, currentDateKey } from '../src/utils/dates.js';
 
 describe('shiftMonth — navigation mois civil', () => {
   it('avance et recule correctement, y compris aux bornes d\'année', () => {
@@ -19,6 +19,13 @@ describe('monthLabel — libellé français', () => {
   it('formate un mois en français', () => {
     expect(monthLabel('2026-12')).toBe('décembre 2026');
     expect(monthLabel('2026-01')).toBe('janvier 2026');
+  });
+});
+
+describe('axisMonthLabel — libellé d\'axe façon YNAB4', () => {
+  it('formate « déc. \'24 »', () => {
+    expect(axisMonthLabel('2024-12')).toBe('déc. \'24');
+    expect(axisMonthLabel('2026-01')).toBe('janv. \'26');
   });
 });
 
