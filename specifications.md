@@ -217,8 +217,11 @@ planifié U6 (voir §7).
 | UC-15 | Importer un relevé bancaire LCL | `POST /api/import/bank-lcl` ; appariement auto (montant + date ±3 j + libellé) ; atomique et idempotent ; apparié ⇒ réglé, non apparié ⇒ « à classer » | ✅ |
 | UC-16 | Fusionner manuellement une ligne importée | `POST /api/transactions/merge` ; exactement 1 `manual` + 1 `bank`, même compte ; keep garde l'enveloppe et devient réglé, merge soft-deleté | ✅ |
 
-**Règle d'or** : le Ready to Assign du mois = Σ revenus du mois − Σ alloué aux enveloppes.
-Il peut être négatif — l'application **alerte** mais ne bloque jamais.
+**Règle d'or** : l'« À budgéter » (Ready to Assign) du mois M = `income_this(M) + income_next(M−1)` − Σ alloué(M),
+soit les revenus catégorisés « Income:Available this month » de M plus ceux « Income:Available next month »
+de M−1 (base YNAB4, décision 2026-12-24). **Un revenu non catégorisé dans ces deux enveloppes n'est pas
+compté.** Il peut être négatif — l'application **alerte** mais ne bloque jamais.
+(`totals.income_mins` de `GET /api/budget/:month` reste la somme de tous les revenus du mois — inchangé.)
 
 ## 6. API HTTP
 
@@ -260,16 +263,17 @@ Préfixe `/api`. JSON snake_case. Montants en centimes (`*_mins`). Dates ISO 860
 
 | Route | Vue | Contenu |
 |---|---|---|
-| `/` | `DashboardView` | RTA du mois courant (alerte si négatif), solde de chaque compte (rouge si négatif), sélecteur de mois |
-| `/budget` | `BudgetView` | Grille glissante 13 mois ; par enveloppe : Budgetisé (édition inline, save on blur) / Dépenses / Solde chaîné ; carry-over modal ; groupes repliables |
+| `/` | `DashboardView` | Carte « À budgéter » (base YNAB4 `this(M)+next(M−1)`, alerte si négatif), solde de chaque compte (rouge si négatif), sélecteur de mois |
+| `/budget` | `BudgetView` | Grille glissante 13 mois ; par enveloppe : Budgetisé (édition inline, save on blur) / Dépenses / Solde chaîné ; carry-over modal ; groupes repliables ; libellés tronqués en ellipse (`:title` = nom complet) ; bouton « Densité » partagé avec le registre (`pb.density`) |
 | `/comptes` | `AccountsView` | CRUD comptes (renommer, clôturer), groupes, enveloppes ; actions en icônes ; **`bank_id` éditable** (création + click-to-edit) |
-| `/compte/:id` | `RegisterView` | Registre YNAB4 : toolbar recherche + filtre dates, édition en place cellule par cellule, brouillon « + Ajouter une transaction », suppression confirmée, colonne réglée, pied « Solde réglé + Non réglées = Solde travail » + réconciliation ; **import relevé bancaire LCL** (bouton + rapport), badge « à classer », colonne de sélection + « Fusionner » |
+| `/compte/:id` | `RegisterView` | Registre YNAB4 : toolbar recherche + filtre dates, édition en place cellule par cellule, brouillon « + Ajouter une transaction », suppression confirmée, colonne réglée, pied « Solde réglé + Non réglées = Solde travail » + réconciliation ; **import relevé bancaire LCL** (bouton + rapport), badge « à classer », colonne de sélection + « Fusionner » ; bénéficiaire en combobox fuzzy en **saisie libre** (suggestions = bénéficiaires connus, dédup normalisée, tri `fr`) ; densité partagée avec le budget (`pb.density`, migration depuis `pb.register.density`) |
 | `/rapport` | `ReportView` | Dépenses par enveloppe sur période `[from, to]` personnalisée, avec totaux |
 
 ### 7.2 Store Pinia (`stores/budget.ts`)
 
 État : `accounts`, `allAccounts` (inclut clôturés), `groups`, `categories`, `transactions`,
-`month`, `budget`, `readyToAssign`, `error`, `info`. Getters : `openAccounts`, `activeCategories`.
+`month`, `budget`, `readyToAssign`, `denseMode` (densité partagée registre/budget, persistée
+`pb.density`), `error`, `info`. Getters : `openAccounts`, `activeCategories`.
 Actions : `init`, `setMonth`, `loadMonthData`, `loadTransactions`, `addTransaction`,
 `updateTransaction`, `removeTransaction`, `createAccount`, `updateAccount`, `closeAccount`,
 `createGroup`, `renameGroup`, `deleteGroup`, `createCategory`, `renameCategory`,
@@ -331,3 +335,4 @@ mutation recharge transactions + données du mois (soldes sidebar et Budget touj
 | 2026-12-19 | v3 données — YNAB4 : drapeaux on_budget/cleared (migration v3) + imported_transactions (v4) ; import du registre CSV avec classement par `.env` ; chrome YNAB4 (sidebar, registre /compte/:id, barre de mois) |
 | 2026-12-22 | v7 données — import d'un relevé bancaire LCL + réconciliation (migration v7 : `accounts.bank_id`, `transactions.source`) : appariement auto montant+date+libellé (±3 j), fusion manuelle (1 `manual` + 1 `bank`), règle « enveloppe ⇒ réglée », import atomique et idempotent, avertissement doux sur `bank_id` ; le format LCL (séparateur `;`, décimale française, UTF-8 BOM) est figé pour l'instant |
 | 2026-12-19 | v2.0 doc — SPEC.md « registre CRUD » implémenté (C1–C4) : édition en place cellule par cellule, brouillon de création, suppression confirmée, toolbar recherche+dates sur `/compte/:id` ; menus « Transactions » et « Saisie » supprimés (routes → `/`) ; README mis à jour ; backend inchangé |
+| 2026-12-24 | SPEC.md v1.1 — 4 capacités : bénéficiaire fuzzy en saisie libre (suggestions dédupliquées normalisées, tri `fr`) ; densité partagée registre/budget (`pb.density`, migration silencieuse depuis `pb.register.density`) ; libellés enveloppe/groupe tronqués en ellipse avec `:title` complet ; « À budgéter » (ex-Ready to Assign) sur base YNAB4 `income_this(M)+income_next(M−1)`, revenus non catégorisés exclus (`envelopeIncomeMins` exposé au use case ; `totals.income_mins` inchangé) |
