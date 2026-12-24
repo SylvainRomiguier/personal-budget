@@ -229,6 +229,78 @@ describe('RegisterView — édition en place (AC-3.3)', () => {
   });
 });
 
+describe('RegisterView — revenu catégorisable (enveloppe sur revenu)', () => {
+  it('income : le sélecteur d\'enveloppe est proposé et le patch part avec category_id', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr').find((r) => r.text().includes('Salaire'));
+    expect(row).toBeDefined();
+    await row!.findAll('td.editable')[2].trigger('click'); // cellule Enveloppe
+    const catSel = row!.find('select[aria-label="Enveloppe"]');
+    expect(catSel.exists()).toBe(true);
+    await catSel.setValue('cat1');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t3', { type: 'income', category_id: 'cat1', transfer_account_id: null });
+  });
+
+  it('income : le changement de type vers revenu expose le sélecteur d\'enveloppe (pas de destination)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr')[0]; // t1 (dépense)
+    await row.findAll('td.editable')[2].trigger('click'); // cellule Enveloppe
+    const typeSel = row.find('select[aria-label="Type"]');
+    await typeSel.setValue('income');
+    await typeSel.trigger('change');
+    await flushPromises();
+    expect(row.find('select[aria-label="Enveloppe"]').exists()).toBe(true);
+    expect(row.find('select[aria-label="Compte destination"]').exists()).toBe(false);
+    await row.find('select[aria-label="Enveloppe"]').setValue('cat1');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t1', { type: 'income', category_id: 'cat1', transfer_account_id: null });
+  });
+
+  const incomeT3 = (): Transaction => transactions.find((t) => t.id === 't3')!;
+
+  it('income catégorisée : le nom de l\'enveloppe s\'affiche dans la cellule (et non « — »)', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [{ ...incomeT3(), category_id: 'cat1' }] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr').find((r) => r.text().includes('Salaire'));
+    expect(row!.text()).toContain('Courses');
+    expect(row!.text()).not.toContain('—');
+  });
+
+  it('income sans enveloppe : la cellule affiche « — » (enveloppe optionnelle, FR-11)', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [incomeT3()] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr').find((r) => r.text().includes('Salaire'));
+    expect(row!.text()).toContain('—');
+  });
+
+  it('brouillon revenu : l\'enveloppe choisie est envoyée', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.find('.add-transaction').trigger('click');
+    await flushPromises();
+    const draftRow = wrapper.find('tr.draft-row');
+    await draftRow.find('select[aria-label="Type"]').setValue('income');
+    await flushPromises();
+    expect(draftRow.find('select[aria-label="Enveloppe"]').exists()).toBe(true);
+    await draftRow.find('input[aria-label="Montant (€)"]').setValue('10,00');
+    await draftRow.find('select[aria-label="Enveloppe"]').setValue('cat1');
+    await draftRow.find('button').trigger('click'); // Enregistrer
+    await flushPromises();
+    expect(api.createTransaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.createTransaction).mock.calls[0]![0]).toMatchObject({
+      type: 'income',
+      account_id: 'acc1',
+      category_id: 'cat1',
+      amount_mins: 1000,
+    });
+  });
+});
+
 describe('RegisterView — suppression confirmée (AC-3.5)', () => {
   it('corbeille → modale → confirmation : deleteTransaction appelé', async () => {
     const wrapper = mount(RegisterView);
