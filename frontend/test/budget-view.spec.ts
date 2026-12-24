@@ -128,6 +128,17 @@ describe('BudgetView — densité partagée (budget-density)', () => {
   });
 });
 
+describe('BudgetView — libellés tronqués (budget-ellipsis)', () => {
+  it('les libellés enveloppe et groupe portent le nom complet en :title', async () => {
+    const wrapper = await mountView();
+    const groupLabel = wrapper.find('tr.group-row .label-link');
+    expect(groupLabel.attributes('title')).toBe('Vie courante');
+    const catLabel = wrapper.findAll('.label-link').find((b) => b.text() === 'Courses');
+    expect(catLabel).toBeDefined();
+    expect(catLabel!.attributes('title')).toBe('Courses');
+  });
+});
+
 describe('BudgetView — grille YNAB glissante (13 mois)', () => {
   it('les montants nuls du corps affichent « - » (UX-B5) : Budgetisé, Dépenses, Solde, lignes de groupe', async () => {
     monthData[CURRENT] = withAllocations(CURRENT, {}); // tout à 0
