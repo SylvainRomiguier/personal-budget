@@ -218,8 +218,25 @@ describe('Budget mensuel — UC-07/08/09', () => {
     expect(budget.groups).toHaveLength(1);
     expect(budget.groups[0].categories[0]).toMatchObject({ allocated_mins: 40000, spent_mins: 15000, remaining_mins: 25000, deleted: false });
 
+    // Sans enveloppe Income catégorisée, le RTA YNAB4 est 0 (revenu non catégorisé exclu).
     const rta = await json(await app.inject({ method: 'GET', url: '/api/ready-to-assign/2026-03' }));
-    expect(rta).toEqual({ month: '2026-03', income_mins: 60000, allocated_mins: 40000, ready_to_assign_mins: 20000 });
+    expect(rta).toEqual({ month: '2026-03', income_mins: 0, allocated_mins: 40000, ready_to_assign_mins: -40000 });
+  });
+
+  it('RTA YNAB4 : income = this(M) + next(M−1) ; non catégorisé exclu ; budget.totals inchangé', async () => {
+    const { accountId, categoryId } = await seedStructure();
+    const incomeGroup = await json(await app.inject({ method: 'POST', url: '/api/groups', payload: { name: 'Income' } }));
+    const thisCat = await json(await app.inject({ method: 'POST', url: '/api/categories', payload: { group_id: incomeGroup.group.id, name: 'Income:Available this month' } }));
+    const nextCat = await json(await app.inject({ method: 'POST', url: '/api/categories', payload: { group_id: incomeGroup.group.id, name: 'Income:Available next month' } }));
+    await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, category_id: thisCat.category.id, date: '2026-03-01', amount_mins: 30000, type: 'income' } });
+    await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, category_id: nextCat.category.id, date: '2026-02-15', amount_mins: 20000, type: 'income' } });
+    await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, date: '2026-03-01', amount_mins: 60000, type: 'income' } }); // non catégorisé : exclu du RTA
+    await app.inject({ method: 'PUT', url: '/api/budget/2026-03/allocations', payload: { allocations: [{ category_id: categoryId, allocated_mins: 40000 }] } });
+
+    const budget = await json(await app.inject({ method: 'GET', url: '/api/budget/2026-03' }));
+    expect(budget.totals).toEqual({ income_mins: 90000, allocated_mins: 40000, ready_to_assign_mins: 50000 });
+    const rta = await json(await app.inject({ method: 'GET', url: '/api/ready-to-assign/2026-03' }));
+    expect(rta).toEqual({ month: '2026-03', income_mins: 50000, allocated_mins: 40000, ready_to_assign_mins: 10000 });
   });
 
   it('RTA négatif autorisé (règle d\'or : alerte sans blocage) — FR-18', async () => {

@@ -47,7 +47,8 @@ describe('DashboardView — cartes KPI « Pastel Planner » (CR-3 FR-14)', () =>
 
     expect(wrapper.findAll('.kpi-row .kpi')).toHaveLength(4);
     const text = wrapper.text();
-    expect(text).toContain('Ready to Assign');
+    expect(text).toContain('À budgéter');
+    expect(text).not.toContain('Ready to Assign');
     expect(text).toContain('Revenus du mois');
     expect(text).toContain('Alloué');
     expect(text).toContain('Solde total');
@@ -67,7 +68,8 @@ describe('DashboardView — cartes KPI « Pastel Planner » (CR-3 FR-14)', () =>
     const wrapper = mount(DashboardView);
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Ready to Assign est négatif');
+    expect(wrapper.text()).toContain('« À budgéter » est négatif');
+    expect(wrapper.text()).not.toContain('Ready to Assign');
     expect(wrapper.find('.alert.warn').exists()).toBe(true);
   });
 });
