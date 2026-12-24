@@ -3,7 +3,7 @@
  * filtres toolbar, édition en place, brouillon (création), suppression confirmée.
  */
 import { vi, beforeEach, describe, it, expect } from 'vitest';
-import { mount, flushPromises } from '@vue/test-utils';
+import { mount, flushPromises, type DOMWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import RegisterView from '../src/views/RegisterView.vue';
 import { currentMonthKey, shiftMonth } from '../src/utils/dates.js';
@@ -64,6 +64,33 @@ beforeEach(() => {
   vi.mocked(api.patchTransaction).mockResolvedValue({ transaction: {} as Transaction });
   vi.mocked(api.deleteTransaction).mockResolvedValue(undefined);
 });
+
+/**
+ * SPEC F3 — interaction avec un combobox fuzzy du registre : focus (ouvre le
+ * dropdown), saisie d'une requête de filtre, puis Entrée sélectionne la première
+ * correspondance. Le dropdown étant téléporté dans document.body, la sélection
+ * passe par le clavier (pas de recherche d'option dans le wrapper).
+ */
+async function pickCombobox(input: DOMWrapper<Element>, query: string): Promise<void> {
+  await input.trigger('focus');
+  await flushPromises();
+  if (query !== '') {
+    (input.element as HTMLInputElement).value = query;
+    await input.trigger('input');
+    await flushPromises();
+  }
+  await input.trigger('keydown', { key: 'Enter' });
+  await flushPromises();
+}
+
+/** Ouvre le combobox et sélectionne l'entrée « aucune sélection » (première de liste). */
+async function pickEmptyEntry(input: DOMWrapper<Element>): Promise<void> {
+  await input.trigger('focus');
+  await flushPromises();
+  await input.trigger('keydown', { key: 'ArrowDown' }); // active l'entrée « — enveloppe — »
+  await input.trigger('keydown', { key: 'Enter' });
+  await flushPromises();
+}
 
 describe('RegisterView — import relevé bancaire + fusion (SPEC §8)', () => {
   const bankExpense: Transaction = { id: 'b1', account_id: 'acc1', category_id: null, transfer_account_id: null, date: `${thisMonth}-10`, amount_mins: -1599, type: 'expense', note: null, payee: 'Prélèvement', cleared: false, source: 'bank', created_at: '', updated_at: '' };
@@ -199,13 +226,11 @@ describe('RegisterView — édition en place (AC-3.3)', () => {
     await typeSelect.setValue('transfer');
     await typeSelect.trigger('change');
     await flushPromises();
-    // Le sélecteur de destination apparaît ; le commit n'a pas eu lieu (pas de changement contextuel).
-    expect(row.find('select[aria-label="Compte destination"]').exists()).toBe(true);
+    // Le combobox destination apparaît ; le commit n'a pas eu lieu (pas de changement contextuel).
+    expect(row.find('input[aria-label="Compte destination"]').exists()).toBe(true);
     expect(api.patchTransaction).not.toHaveBeenCalled();
     // Avec une destination valide, le patch atomique part.
-    const dest = row.find('select[aria-label="Compte destination"]');
-    await dest.setValue('acc2');
-    await dest.trigger('change');
+    await pickCombobox(row.find('input[aria-label="Compte destination"]'), 'é');
     await flushPromises();
     expect(api.patchTransaction).toHaveBeenCalledWith('t1', {
       type: 'transfer',
@@ -219,10 +244,9 @@ describe('RegisterView — édition en place (AC-3.3)', () => {
     await flushPromises();
     const row = wrapper.findAll('table.register tbody tr')[0];
     await row.findAll('td.editable')[2].trigger('click');
-    const catSel = row.find('select[aria-label="Enveloppe"]');
-    expect(catSel.exists()).toBe(true);
-    await catSel.setValue('');
-    await catSel.trigger('change');
+    const catInput = row.find('input[aria-label="Enveloppe"]');
+    expect(catInput.exists()).toBe(true);
+    await pickEmptyEntry(catInput); // entrée « — enveloppe — » → aucune enveloppe → refus
     await flushPromises();
     expect(api.patchTransaction).not.toHaveBeenCalled();
     expect(wrapper.find('.alert.error').text()).toContain('enveloppe');
@@ -236,9 +260,9 @@ describe('RegisterView — revenu catégorisable (enveloppe sur revenu)', () => 
     const row = wrapper.findAll('table.register tbody tr').find((r) => r.text().includes('Salaire'));
     expect(row).toBeDefined();
     await row!.findAll('td.editable')[2].trigger('click'); // cellule Enveloppe
-    const catSel = row!.find('select[aria-label="Enveloppe"]');
-    expect(catSel.exists()).toBe(true);
-    await catSel.setValue('cat1');
+    const catInput = row!.find('input[aria-label="Enveloppe"]');
+    expect(catInput.exists()).toBe(true);
+    await pickCombobox(catInput, 'cour'); // filtre live → « Courses » ; Entrée sélectionne
     await flushPromises();
     expect(api.patchTransaction).toHaveBeenCalledWith('t3', { type: 'income', category_id: 'cat1', transfer_account_id: null });
   });
@@ -252,9 +276,9 @@ describe('RegisterView — revenu catégorisable (enveloppe sur revenu)', () => 
     await typeSel.setValue('income');
     await typeSel.trigger('change');
     await flushPromises();
-    expect(row.find('select[aria-label="Enveloppe"]').exists()).toBe(true);
-    expect(row.find('select[aria-label="Compte destination"]').exists()).toBe(false);
-    await row.find('select[aria-label="Enveloppe"]').setValue('cat1');
+    expect(row.find('input[aria-label="Enveloppe"]').exists()).toBe(true);
+    expect(row.find('input[aria-label="Compte destination"]').exists()).toBe(false);
+    await pickCombobox(row.find('input[aria-label="Enveloppe"]'), 'cour');
     await flushPromises();
     expect(api.patchTransaction).toHaveBeenCalledWith('t1', { type: 'income', category_id: 'cat1', transfer_account_id: null });
   });
@@ -286,9 +310,9 @@ describe('RegisterView — revenu catégorisable (enveloppe sur revenu)', () => 
     const draftRow = wrapper.find('tr.draft-row');
     await draftRow.find('select[aria-label="Type"]').setValue('income');
     await flushPromises();
-    expect(draftRow.find('select[aria-label="Enveloppe"]').exists()).toBe(true);
+    expect(draftRow.find('input[aria-label="Enveloppe"]').exists()).toBe(true);
     await draftRow.find('input[aria-label="Montant (€)"]').setValue('10,00');
-    await draftRow.find('select[aria-label="Enveloppe"]').setValue('cat1');
+    await pickCombobox(draftRow.find('input[aria-label="Enveloppe"]'), 'cour');
     await draftRow.find('button').trigger('click'); // Enregistrer
     await flushPromises();
     expect(api.createTransaction).toHaveBeenCalledTimes(1);
@@ -338,7 +362,7 @@ describe('RegisterView — brouillon de création (AC-3.1)', () => {
     const draftRow = wrapper.find('tr.draft-row');
     expect(draftRow.exists()).toBe(true);
     await draftRow.find('input[aria-label="Montant (€)"]').setValue('12,34');
-    await draftRow.find('select[aria-label="Enveloppe"]').setValue('cat1');
+    await pickCombobox(draftRow.find('input[aria-label="Enveloppe"]'), 'cour');
     await draftRow.find('button').trigger('click'); // Enregistrer
     await flushPromises();
     expect(api.createTransaction).toHaveBeenCalledTimes(1);
@@ -374,7 +398,7 @@ describe('RegisterView — brouillon de création (AC-3.1)', () => {
     await flushPromises();
     expect(api.createTransaction).not.toHaveBeenCalled(); // pas de destination → refus
     expect(wrapper.find('.alert.error').text()).toContain('destination');
-    await draftRow.find('select[aria-label="Compte destination"]').setValue('acc2');
+    await pickCombobox(draftRow.find('input[aria-label="Compte destination"]'), 'é');
     await draftRow.find('button').trigger('click');
     await flushPromises();
     expect(api.createTransaction).toHaveBeenCalledTimes(1);

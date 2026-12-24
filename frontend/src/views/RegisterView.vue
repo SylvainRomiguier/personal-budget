@@ -14,6 +14,7 @@ import { currentDateKey, currentMonthKey, shiftMonth } from '../utils/dates.js';
 import IconAction from '../components/IconAction.vue';
 import AppModal from '../components/AppModal.vue';
 import AppAlerts from '../components/AppAlerts.vue';
+import FuzzyCombobox from '../components/FuzzyCombobox.vue';
 import type { Transaction, TransactionType } from '../api/types.js';
 
 type EditField = 'date' | 'payee' | 'note' | 'amount' | 'category';
@@ -198,6 +199,22 @@ function accountName(id: string | null): string {
   if (!id) return '';
   return store.allAccounts.find((a) => a.id === id)?.name ?? '(compte inconnu)';
 }
+
+// --- SPEC F3 : options des combobox fuzzy « Enveloppe » / « Compte destination » ---
+// Enveloppe : catégories actives, groupées dans l'ordre des groupes du store
+// (miroir des anciens <optgroup> ; groupLabel = nom du groupe).
+const envelopeOptions = computed(() =>
+  store.groups.flatMap((g) =>
+    store.categories
+      .filter((c) => c.group_id === g.id && c.deleted_at === null)
+      .map((c) => ({ id: c.id, label: c.name, groupLabel: g.name })),
+  ),
+);
+
+// Compte destination (transferts) : comptes ouverts hors compte courant.
+const accountOptions = computed(() =>
+  store.openAccounts.filter((x) => x.id !== accountId.value).map((a) => ({ id: a.id, label: a.name })),
+);
 
 // --- édition en place cellule par cellule (AC-3.3) ---
 const editing = ref<{ id: string; field: EditField } | null>(null);
@@ -586,17 +603,24 @@ onMounted(() => {
                   <option value="transfer">Transfert</option>
                 </select>
                 <!-- Dépense ET revenu portent une enveloppe (FR-11 : optionnelle pour le revenu,
-                     exigée pour la dépense d'un compte du budget) ; le transfert porte une destination. -->
-                <select v-if="draft.type !== 'transfer'" aria-label="Enveloppe" v-model="draft.categoryId">
-                  <option value="">— enveloppe —</option>
-                  <optgroup v-for="g in store.groups" :key="g.id" :label="g.name">
-                    <option v-for="c in store.categories.filter((x) => x.group_id === g.id && !x.deleted_at)" :key="c.id" :value="c.id">{{ c.name }}</option>
-                  </optgroup>
-                </select>
-                <select v-else aria-label="Compte destination" v-model="draft.transferAccountId">
-                  <option value="">— destination —</option>
-                  <option v-for="a in store.openAccounts.filter((x) => x.id !== accountId)" :key="a.id" :value="a.id">{{ a.name }}</option>
-                </select>
+                     exigée pour la dépense d'un compte du budget) ; le transfert porte une destination.
+                     SPEC F3 : combobox fuzzy live (sous-séquence) plutôt que <select> natif. -->
+                <FuzzyCombobox
+                  v-if="draft.type !== 'transfer'"
+                  label="Enveloppe"
+                  empty-label="— enveloppe —"
+                  :options="envelopeOptions"
+                  :model-value="draft.categoryId"
+                  @update:model-value="draft.categoryId = $event"
+                />
+                <FuzzyCombobox
+                  v-else
+                  label="Compte destination"
+                  empty-label="— destination —"
+                  :options="accountOptions"
+                  :model-value="draft.transferAccountId"
+                  @update:model-value="draft.transferAccountId = $event"
+                />
               </td>
               <td v-if="visibleCols.note">
                 <input type="text" aria-label="Note" placeholder="Note" v-model="draft.note" />
@@ -645,17 +669,26 @@ onMounted(() => {
                     <option value="income">Revenu</option>
                     <option value="transfer">Transfert</option>
                   </select>
-                  <!-- Dépense ET revenu portent une enveloppe (FR-11) ; le transfert, une destination. -->
-                  <select v-if="editType !== 'transfer'" aria-label="Enveloppe" v-model="editCategory" @change="commitCategory">
-                    <option value="">— enveloppe —</option>
-                    <optgroup v-for="g in store.groups" :key="g.id" :label="g.name">
-                      <option v-for="c in store.categories.filter((x) => x.group_id === g.id && !x.deleted_at)" :key="c.id" :value="c.id">{{ c.name }}</option>
-                    </optgroup>
-                  </select>
-                  <select v-else aria-label="Compte destination" v-model="editTransfer" @change="commitCategory">
-                    <option value="">— destination —</option>
-                    <option v-for="a in store.openAccounts.filter((x) => x.id !== accountId)" :key="a.id" :value="a.id">{{ a.name }}</option>
-                  </select>
+                  <!-- Dépense ET revenu portent une enveloppe (FR-11) ; le transfert, une destination.
+                       SPEC F3 : combobox fuzzy live ; la sélection émet change → commitCategory immédiat. -->
+                  <FuzzyCombobox
+                    v-if="editType !== 'transfer'"
+                    label="Enveloppe"
+                    empty-label="— enveloppe —"
+                    :options="envelopeOptions"
+                    :model-value="editCategory"
+                    @update:model-value="editCategory = $event"
+                    @change="commitCategory"
+                  />
+                  <FuzzyCombobox
+                    v-else
+                    label="Compte destination"
+                    empty-label="— destination —"
+                    :options="accountOptions"
+                    :model-value="editTransfer"
+                    @update:model-value="editTransfer = $event"
+                    @change="commitCategory"
+                  />
                 </template>
                 <template v-else>
                   <span :class="{ 'transfer-cell': t.type === 'transfer' }" class="cell-body">

@@ -388,7 +388,8 @@ function trend(i: number): 'up' | 'down' | 'flat' {
 .rn-pick-group-label { font-size: 13px; display: flex; gap: 6px; align-items: center; padding: 4px 0; }
 .rn-pick-account { font-size: 12px; display: flex; gap: 6px; align-items: center; padding: 2px 0 2px 24px; }
 
-.rn-body { display: grid; grid-template-columns: 1fr 300px; }
+/* SPEC N1 : position: relative → contenant des blocs de l'enfant absolu .rn-months. */
+.rn-body { position: relative; display: grid; grid-template-columns: 1fr 300px; }
 .rn-chart-card { padding: 12px 16px; min-width: 0; }
 .rn-legend { display: flex; justify-content: flex-end; gap: 24px; padding: 4px 8px 8px 0; }
 .rn-legend-item { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; }
@@ -399,7 +400,10 @@ function trend(i: number): 'up' | 'down' | 'flat' {
 .rn-swatch--net { background: var(--ynab-line); height: 4px; }
 .rn-legend-label { font-size: 12px; color: var(--muted); }
 
-.rn-months { background: var(--ynab-panel); color: var(--ynab-panel-text); overflow-y: auto; max-height: 560px; }
+/* SPEC N1 : le panneau des mois est en flux absolu — il ne contribue pas à la hauteur
+   de la grille (la carte graphique la règle seule) ; top/bottom l'étirent exactement à
+   cette hauteur, avec défilement interne quand la liste déborde. */
+.rn-months { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; background: var(--ynab-panel); color: var(--ynab-panel-text); overflow-y: auto; }
 .rn-months table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .rn-months th { text-align: left; font-weight: 600; color: var(--ynab-panel-muted); padding: 8px 10px; border-bottom: 1px solid var(--ynab-line); }
 .rn-months th.num, .rn-months td.num { text-align: right; }
