@@ -309,12 +309,13 @@ async function commitCategory(): Promise<void> {
   }
   const { id } = editing.value;
   editing.value = null;
+  // Dépense et revenu partagent la même forme : category_id (optionnel pour le revenu,
+  // FR-11 ; exigé pour la dépense d'un compte du budget, vérifié ci-dessus) ; le transfert
+  // porte un compte destination.
   const patch: Record<string, unknown> =
-    type === 'expense'
-      ? { type, category_id: editCategory.value || null, transfer_account_id: null }
-      : type === 'transfer'
-        ? { type, category_id: null, transfer_account_id: editTransfer.value }
-        : { type, category_id: null, transfer_account_id: null };
+    type === 'transfer'
+      ? { type, category_id: null, transfer_account_id: editTransfer.value }
+      : { type, category_id: editCategory.value || null, transfer_account_id: null };
   try {
     await store.updateTransaction(id, patch);
   } catch (e) {
@@ -371,7 +372,7 @@ async function saveDraft(): Promise<void> {
   try {
     await store.addTransaction({
       account_id: accountId.value,
-      category_id: d.type === 'expense' ? d.categoryId || null : null,
+      category_id: d.type === 'transfer' ? null : d.categoryId || null,
       transfer_account_id: d.type === 'transfer' ? d.transferAccountId : null,
       date: d.date,
       amount_mins: mins, // grandeur positive ; le backend applique la convention de signe (A3)
@@ -584,17 +585,18 @@ onMounted(() => {
                   <option value="income">Revenu</option>
                   <option value="transfer">Transfert</option>
                 </select>
-                <select v-if="draft.type === 'expense'" aria-label="Enveloppe" v-model="draft.categoryId">
+                <!-- Dépense ET revenu portent une enveloppe (FR-11 : optionnelle pour le revenu,
+                     exigée pour la dépense d'un compte du budget) ; le transfert porte une destination. -->
+                <select v-if="draft.type !== 'transfer'" aria-label="Enveloppe" v-model="draft.categoryId">
                   <option value="">— enveloppe —</option>
                   <optgroup v-for="g in store.groups" :key="g.id" :label="g.name">
                     <option v-for="c in store.categories.filter((x) => x.group_id === g.id && !x.deleted_at)" :key="c.id" :value="c.id">{{ c.name }}</option>
                   </optgroup>
                 </select>
-                <select v-else-if="draft.type === 'transfer'" aria-label="Compte destination" v-model="draft.transferAccountId">
+                <select v-else aria-label="Compte destination" v-model="draft.transferAccountId">
                   <option value="">— destination —</option>
                   <option v-for="a in store.openAccounts.filter((x) => x.id !== accountId)" :key="a.id" :value="a.id">{{ a.name }}</option>
                 </select>
-                <span v-else class="muted">Pas d'enveloppe</span>
               </td>
               <td v-if="visibleCols.note">
                 <input type="text" aria-label="Note" placeholder="Note" v-model="draft.note" />
@@ -643,24 +645,24 @@ onMounted(() => {
                     <option value="income">Revenu</option>
                     <option value="transfer">Transfert</option>
                   </select>
-                  <select v-if="editType === 'expense'" aria-label="Enveloppe" v-model="editCategory" @change="commitCategory">
+                  <!-- Dépense ET revenu portent une enveloppe (FR-11) ; le transfert, une destination. -->
+                  <select v-if="editType !== 'transfer'" aria-label="Enveloppe" v-model="editCategory" @change="commitCategory">
                     <option value="">— enveloppe —</option>
                     <optgroup v-for="g in store.groups" :key="g.id" :label="g.name">
                       <option v-for="c in store.categories.filter((x) => x.group_id === g.id && !x.deleted_at)" :key="c.id" :value="c.id">{{ c.name }}</option>
                     </optgroup>
                   </select>
-                  <select v-else-if="editType === 'transfer'" aria-label="Compte destination" v-model="editTransfer" @change="commitCategory">
+                  <select v-else aria-label="Compte destination" v-model="editTransfer" @change="commitCategory">
                     <option value="">— destination —</option>
                     <option v-for="a in store.openAccounts.filter((x) => x.id !== accountId)" :key="a.id" :value="a.id">{{ a.name }}</option>
                   </select>
-                  <span v-else class="muted">Pas d'enveloppe</span>
                 </template>
                 <template v-else>
                   <span :class="{ 'transfer-cell': t.type === 'transfer' }" class="cell-body">
                     <template v-if="t.type === 'transfer'">
                       {{ t.account_id === accountId ? '→' : '←' }} {{ accountName(counterpartyId(t)) }}
                     </template>
-                    <template v-else-if="t.type === 'income'">—</template>
+                    <template v-else-if="t.type === 'income'">{{ categoryName(t.category_id) || '—' }}</template>
                     <template v-else>
                       <span v-if="needsCategory(t)" class="badge-warn" title="À classer : aucune enveloppe assignée">à classer</span>
                       {{ categoryName(t.category_id) }}
