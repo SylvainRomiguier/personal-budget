@@ -461,6 +461,15 @@ onMounted(() => {
       </div>
       <div class="toolbar-controls">
         <input type="search" v-model="search" placeholder="Rechercher…" aria-label="Rechercher une enveloppe" />
+        <button
+          type="button"
+          class="secondary"
+          :aria-pressed="store.denseMode"
+          title="Densité des lignes (compact / normal)"
+          @click="store.denseMode = !store.denseMode"
+        >
+          Densité
+        </button>
         <button type="button" @click="openAdd">+ Ajouter une enveloppe</button>
       </div>
     </div>
@@ -489,7 +498,7 @@ onMounted(() => {
     </div>
 
     <div class="grid-scroll">
-      <table class="ynab-grid">
+      <table class="ynab-grid" :class="{ dense: store.denseMode }">
         <thead>
           <tr>
             <th class="sticky-col">
@@ -716,6 +725,9 @@ onMounted(() => {
    d'App.vue (th, td { padding: 8px 10px }) n'est pas modifié. */
 .ynab-grid td,
 .ynab-grid th { padding-top: 4px; padding-bottom: 4px; }
+/* Densité compacte partagée (pb.density) : cellules resserrées, police réduite. */
+.ynab-grid.dense td,
+.ynab-grid.dense th { padding: 2px 6px; font-size: 0.85rem; }
 /* Saisie des montants : cellule transparente au repos, bordure au survol, anneau au focus.
    UX-B2 : taille de police uniforme avec les autres cellules du corps (herit 1 rem). */
 .ynab-grid td.num input.num { width: 100%; padding: 2px 6px; font-size: inherit; border-color: transparent; background: transparent; }

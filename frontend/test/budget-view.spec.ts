@@ -103,11 +103,29 @@ async function mountView() {
 
 beforeEach(() => {
   setActivePinia(createPinia());
+  localStorage.clear();
   vi.mocked(api.setAllocations).mockClear();
   vi.mocked(api.getBudget).mockClear();
   monthData = {};
   vi.mocked(api.listGroups).mockResolvedValue({ groups });
   vi.mocked(api.listCategories).mockResolvedValue({ categories });
+});
+
+describe('BudgetView — densité partagée (budget-density)', () => {
+  it('le bouton Densité bascule la classe dense de la grille et persiste pb.density', async () => {
+    const wrapper = await mountView();
+    expect(wrapper.find('table.ynab-grid').classes()).not.toContain('dense');
+    await wrapper.findAll('.toolbar-controls button').find((b) => b.text() === 'Densité')!.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('table.ynab-grid').classes()).toContain('dense');
+    expect(localStorage.getItem('pb.density')).toBe('1');
+  });
+
+  it('pb.density persistée par le registre est appliquée à la grille au chargement', async () => {
+    localStorage.setItem('pb.density', '1');
+    const wrapper = await mountView();
+    expect(wrapper.find('table.ynab-grid').classes()).toContain('dense');
+  });
 });
 
 describe('BudgetView — grille YNAB glissante (13 mois)', () => {

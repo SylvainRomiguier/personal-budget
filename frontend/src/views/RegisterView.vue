@@ -36,12 +36,11 @@ const datePreset = ref<DatePreset>('all');
 // --- SPEC C3 : contrôles de colonnes persistés (localStorage, clés préfixées pb.) ---
 const colWidths = ref<Partial<Record<ResizableCol, number>>>({});
 const visibleCols = ref({ category: true, note: true });
-const denseMode = ref(false);
+// Densité : état partagé du store (pb.density, partagé avec BudgetView) — pas de ref locale.
 const colsOpen = ref(false);
 
 const WIDTH_KEY = (id: string): string => `pb.register.cols.${id}`;
 const VIS_KEY = 'pb.register.cols.visible';
-const DENSITY_KEY = 'pb.register.density';
 
 function loadPrefs(): void {
   try {
@@ -54,11 +53,6 @@ function loadPrefs(): void {
     if (v && typeof v === 'object') visibleCols.value = { category: v.category !== false, note: v.note !== false };
   } catch {
     /* conserve les défauts */
-  }
-  try {
-    denseMode.value = localStorage.getItem(DENSITY_KEY) === '1';
-  } catch {
-    /* conserve le défaut */
   }
 }
 
@@ -86,13 +80,6 @@ watch(visibleCols, (v) => {
     /* stockage indisponible */
   }
 }, { deep: true });
-watch(denseMode, (v) => {
-  try {
-    localStorage.setItem(DENSITY_KEY, v ? '1' : '0');
-  } catch {
-    /* stockage indisponible */
-  }
-});
 
 const hasCustomWidths = computed(() => Object.keys(colWidths.value).length > 0);
 
@@ -572,9 +559,9 @@ onMounted(() => {
         <button
           type="button"
           class="secondary"
-          :aria-pressed="denseMode"
+          :aria-pressed="store.denseMode"
           title="Densité des lignes (compact / normal)"
-          @click="denseMode = !denseMode"
+          @click="store.denseMode = !store.denseMode"
         >
           Densité
         </button>
@@ -582,7 +569,7 @@ onMounted(() => {
 
       <!-- AC1.4 : conteneur de scroll accessible au clavier -->
       <div class="register-scroll" tabindex="0" role="region" aria-label="Transactions du compte">
-        <table class="register" :class="{ dense: denseMode }">
+        <table class="register" :class="{ dense: store.denseMode }">
           <thead>
             <tr>
               <th v-if="hasBankRows" class="merge-col" title="Sélectionner pour fusionner" />
