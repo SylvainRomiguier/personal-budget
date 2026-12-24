@@ -130,6 +130,7 @@ describe('BudgetView — densité partagée (budget-density)', () => {
 
 describe('BudgetView — libellés tronqués (budget-ellipsis)', () => {
   it('les libellés enveloppe et groupe portent le nom complet en :title', async () => {
+    monthData[CURRENT] = withAllocations(CURRENT, {});
     const wrapper = await mountView();
     const groupLabel = wrapper.find('tr.group-row .label-link');
     expect(groupLabel.attributes('title')).toBe('Vie courante');
