@@ -184,11 +184,28 @@ describe('RegisterView — édition en place (AC-3.3)', () => {
     await row.findAll('td.editable')[1].trigger('click'); // cellule Bénéficiaire
     const input = row.find('input[aria-label="Bénéficiaire"]');
     expect(input.exists()).toBe(true);
+    expect(input.attributes('role')).toBe('combobox'); // saisie libre via FuzzyCombobox
+    await input.trigger('focus');
+    await flushPromises();
     await input.setValue('Nouveau bénéficiaire');
     await input.trigger('blur');
     await flushPromises();
     expect(api.patchTransaction).toHaveBeenCalledWith('t1', { payee: 'Nouveau bénéficiaire' });
     expect(row.find('input[aria-label="Bénéficiaire"]').exists()).toBe(false); // éditeur refermé
+  });
+
+  it('édition bénéficiaire : Entrée valide un texte libre sans correspondance', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = wrapper.findAll('table.register tbody tr')[0];
+    await row.findAll('td.editable')[1].trigger('click');
+    const input = row.find('input[aria-label="Bénéficiaire"]');
+    await input.trigger('focus');
+    await flushPromises();
+    await input.setValue('Boulangerie du coin');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t1', { payee: 'Boulangerie du coin' });
   });
 
   it('montant : grandeur positive envoyée (le backend applique le signe)', async () => {
@@ -322,6 +339,50 @@ describe('RegisterView — revenu catégorisable (enveloppe sur revenu)', () => 
       category_id: 'cat1',
       amount_mins: 1000,
     });
+  });
+});
+
+describe('RegisterView — bénéficiaire libre (payee-fuzzy)', () => {
+  it('la ligne brouillon propose un combobox libre « Bénéficiaire » et envoie le texte tapé', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.find('.add-transaction').trigger('click');
+    await flushPromises();
+    const draftRow = wrapper.find('tr.draft-row');
+    const payee = draftRow.find('input[aria-label="Bénéficiaire"]');
+    expect(payee.exists()).toBe(true);
+    expect(payee.attributes('role')).toBe('combobox');
+    await payee.trigger('focus');
+    await flushPromises();
+    await payee.setValue('Nouveau payeur');
+    await payee.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    await draftRow.find('input[aria-label="Montant (€)"]').setValue('9,99');
+    await pickCombobox(draftRow.find('input[aria-label="Enveloppe"]'), 'cour');
+    await draftRow.find('button').trigger('click'); // Enregistrer
+    await flushPromises();
+    expect(vi.mocked(api.createTransaction).mock.calls[0]![0]).toMatchObject({ payee: 'Nouveau payeur' });
+  });
+
+  it('la combobox bénéficiaire suggère les bénéficiaires existants (dédup, tri fr)', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({
+      transactions: [
+        { ...transactions[0]!, payee: 'carrefour' },
+        { ...transactions[0]!, id: 't9', payee: '  Carrefour  ' },
+        { ...transactions[0]!, id: 't10', payee: 'Épicerie' },
+        { ...transactions[0]!, id: 't11', payee: '   ' },
+        { ...transactions[0]!, id: 't12', payee: null },
+      ],
+    });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.find('.add-transaction').trigger('click');
+    await flushPromises();
+    const payee = wrapper.find('tr.draft-row').find('input[aria-label="Bénéficiaire"]');
+    await payee.trigger('focus');
+    await flushPromises();
+    const texts = Array.from(document.querySelectorAll('li[role="option"]')).map((li) => li.textContent?.trim());
+    expect(texts).toEqual(['carrefour', 'Épicerie']);
   });
 });
 

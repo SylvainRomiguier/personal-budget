@@ -9,10 +9,13 @@
  * - dropdown téléporté dans document.body (position: fixed) pour ne jamais
  *   être rogné par un conteneur overflow (ex. .register-scroll) ;
  * - se ferme au scroll/resize (position figée, pas de repositionnement) ;
- * - v-model : '' = aucune sélection (miroir de l'option « — enveloppe — »).
+ * - v-model : '' = aucune sélection (miroir de l'option « — enveloppe — ») ;
+ * - mode « saisie libre » (prop allowFreeEntry) : la valeur validée est le texte tapé
+ *   (trimé), aligné sur l'écriture d'une option existante en cas de correspondance
+ *   insensible casse/accents — utilisé pour le « Bénéficiaire » (nouveau par défaut).
  */
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
-import { fuzzyFilter } from '../utils/fuzzy.js';
+import { fuzzyFilter, normalize } from '../utils/fuzzy.js';
 
 interface ComboboxOption {
   id: string;
@@ -33,6 +36,9 @@ const props = defineProps<{
  *  comme des attributs natifs de transmission et ne les apparie pas aux props. */
   label: string;
   emptyLabel?: string;
+  /** Saisie libre : valider (Entrée sans option surlignée, blur, Tab, clic extérieur)
+   *  enregistre le texte tapé comme valeur ; Échap annale toujours. */
+  allowFreeEntry?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -47,20 +53,20 @@ const optionId = (index: number): string => `${uid}-o${index}`;
 const open = ref(false);
 const query = ref('');
 const activeIndex = ref(-1);
+/** Saisie libre : distingue « focus sans frappe » (blur/Tab = aucune émission, comme
+ *  le rétablissement non-libre) d'une frappe réelle (blur/Tab = commit du texte). */
+const touched = ref(false);
 const inputEl = ref<HTMLInputElement | null>(null);
 const dropdownEl = ref<HTMLUListElement | null>(null);
 const dropdownPos = ref<{ top: number; left: number; width: number } | null>(null);
 
-const selectedLabel = computed(
-  () => props.options.find((o) => o.id === props.modelValue)?.label ?? '',
-);
-
 /** Texté de l'input : la requête tant que le dropdown est ouvert ; sinon le libellé
- *  sélectionné (ou emptyLabel quand rien n'est choisi — comme l'option « — enveloppe — »). */
+ *  sélectionné (ou emptyLabel quand rien n'est choisi — comme l'option « — enveloppe — »).
+ *  En saisie libre, une valeur absente des options s'affiche brute (nouveau bénéficiaire). */
 const displayText = computed(() => {
   if (open.value) return query.value;
   if (props.modelValue === '') return props.emptyLabel ?? '';
-  return selectedLabel.value;
+  return props.options.find((o) => o.id === props.modelValue)?.label ?? props.modelValue;
 });
 
 /** Filtrage live : sous-séquence sur le label uniquement (AC-F2.4). */
@@ -85,7 +91,10 @@ const rows = computed<Row[]>(() => {
     }
     out.push({ kind: 'option', key: optionId(index), opt, index, optionId: optionId(index) });
   });
-  if (out.length === 0 && query.value.trim() !== '') out.push({ kind: 'no-result', key: 'no-result' });
+  // En saisie libre, le texte tapé est déjà une valeur valide : pas de « Aucun résultat ».
+  if (out.length === 0 && query.value.trim() !== '' && !props.allowFreeEntry) {
+    out.push({ kind: 'no-result', key: 'no-result' });
+  }
   return out;
 });
 
@@ -93,6 +102,7 @@ function openDropdown(): void {
   if (open.value) return;
   query.value = '';
   activeIndex.value = -1;
+  touched.value = false;
   open.value = true;
   positionDropdown();
 }
@@ -103,6 +113,33 @@ function closeDropdown(): void {
   open.value = false;
   query.value = '';
   activeIndex.value = -1;
+  touched.value = false;
+}
+
+/** Saisie libre : valide le texte tapé (trimé) comme valeur ; s'il correspond à une option
+ *  existante en ignorant casse/accents, on s'aligne sur son id (écriture canonique). */
+function commitFree(): void {
+  const text = query.value.trim();
+  const match =
+    text === '' ? undefined : props.options.find((o) => normalize(o.label) === normalize(text));
+  const next = text === '' ? '' : match ? match.id : text;
+  emit('update:modelValue', next);
+  emit('change', next);
+  open.value = false;
+  query.value = '';
+  activeIndex.value = -1;
+  touched.value = false;
+}
+
+/** Fermeture des chemins « sortie du contrôle » (blur, Tab, clic extérieur, scroll) :
+ *  en mode saisie libre et après frappe, valide le texte tapé ; sans frappe (ou hors
+ *  saisie libre), rétablit la sélection. */
+function closeForCommit(): void {
+  if (props.allowFreeEntry && open.value && touched.value) {
+    commitFree();
+    return;
+  }
+  closeDropdown();
 }
 
 function positionDropdown(): void {
@@ -120,6 +157,7 @@ function selectOption(opt: ComboboxOption): void {
 function onInput(e: Event): void {
   query.value = (e.target as HTMLInputElement).value;
   activeIndex.value = -1;
+  touched.value = true;
 }
 
 function moveActive(delta: number): void {
@@ -150,6 +188,13 @@ function onKeydown(e: KeyboardEvent): void {
         openDropdown();
         break;
       }
+      if (props.allowFreeEntry) {
+        // Saisie libre : Entrée valide le texte tapé, sauf option surlignée par les flèches.
+        // Sans frappe ni option surlignée : rien à valider (ne pas effacer la valeur).
+        if (activeIndex.value >= 0) selectOption(listOptions.value[activeIndex.value]!);
+        else if (touched.value) commitFree();
+        break;
+      }
       if (listOptions.value.length > 0) {
         selectOption(listOptions.value[activeIndex.value >= 0 ? activeIndex.value : 0]!);
       }
@@ -161,7 +206,7 @@ function onKeydown(e: KeyboardEvent): void {
       }
       break;
     case 'Tab':
-      closeDropdown(); // rétablit la sélection ; le focus quitte nativement le contrôle
+      closeForCommit(); // saisie libre : valide ; sinon rétablit la sélection
       break;
   }
 }
@@ -172,21 +217,21 @@ function onDocumentMousedown(e: MouseEvent): void {
   if (!target) return;
   if (inputEl.value?.contains(target)) return;
   if (dropdownEl.value?.contains(target)) return;
-  closeDropdown();
+  closeForCommit();
 }
 
 /** Scroll/resize ferme le dropdown (position fixed figée — AC-F2.9) ; le scroll interne
  *  de la liste du dropdown est ignoré. */
 function onScrollCapture(e: Event): void {
   if (dropdownEl.value && e.target instanceof Node && dropdownEl.value.contains(e.target)) return;
-  closeDropdown();
+  closeForCommit();
 }
 
 watch(open, (isOpen) => {
   if (isOpen) {
     document.addEventListener('mousedown', onDocumentMousedown, true);
     window.addEventListener('scroll', onScrollCapture, true);
-    window.addEventListener('resize', closeDropdown);
+    window.addEventListener('resize', closeForCommit);
   } else {
     document.removeEventListener('mousedown', onDocumentMousedown, true);
     window.removeEventListener('scroll', onScrollCapture, true);
@@ -197,7 +242,7 @@ watch(open, (isOpen) => {
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentMousedown, true);
   window.removeEventListener('scroll', onScrollCapture, true);
-  window.removeEventListener('resize', closeDropdown);
+  window.removeEventListener('resize', closeForCommit);
 });
 </script>
 
@@ -219,7 +264,7 @@ onBeforeUnmount(() => {
     @focus="openDropdown"
     @input="onInput"
     @keydown="onKeydown"
-    @blur="closeDropdown"
+    @blur="closeForCommit"
   />
   <Teleport to="body">
     <ul

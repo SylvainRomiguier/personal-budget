@@ -11,6 +11,7 @@ import { useBudgetStore } from '../stores/budget.js';
 import { accountBalanceMins } from '../utils/balance.js';
 import { formatMins, parseAmountInput } from '../utils/money.js';
 import { currentDateKey, currentMonthKey, shiftMonth } from '../utils/dates.js';
+import { normalize } from '../utils/fuzzy.js';
 import IconAction from '../components/IconAction.vue';
 import AppModal from '../components/AppModal.vue';
 import AppAlerts from '../components/AppAlerts.vue';
@@ -210,6 +211,23 @@ const envelopeOptions = computed(() =>
       .map((c) => ({ id: c.id, label: c.name, groupLabel: g.name })),
   ),
 );
+
+// Bénéficiaires connus (payee-fuzzy) : distincts, non vides, dédupliqués en
+// insensible casse/accents (première écriture conservée), triés 'fr'. L'id est le
+// libellé : en saisie libre la valeur validée est le texte tapé (ou l'id d'une
+// option existante, aligné par FuzzyCombobox) — pas d'identifiant persistant.
+const payeeOptions = computed(() => {
+  const byKey = new Map<string, string>();
+  for (const t of store.transactions) {
+    const payee = t.payee?.trim();
+    if (!payee) continue;
+    const key = normalize(payee);
+    if (!byKey.has(key)) byKey.set(key, payee);
+  }
+  return [...byKey.values()]
+    .sort((a, b) => a.localeCompare(b, 'fr'))
+    .map((payee) => ({ id: payee, label: payee }));
+});
 
 // Compte destination (transferts) : comptes ouverts hors compte courant.
 const accountOptions = computed(() =>
@@ -594,7 +612,13 @@ onMounted(() => {
                 <input type="date" aria-label="Date" v-model="draft.date" />
               </td>
               <td>
-                <input type="text" aria-label="Bénéficiaire" placeholder="Bénéficiaire" v-model="draft.payee" />
+                <FuzzyCombobox
+                  label="Bénéficiaire"
+                  :options="payeeOptions"
+                  :model-value="draft.payee"
+                  allow-free-entry
+                  @update:model-value="draft.payee = $event"
+                />
               </td>
               <td v-if="visibleCols.category" class="cell-editor">
                 <select aria-label="Type" :value="draft.type" @change="onDraftTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
@@ -653,7 +677,15 @@ onMounted(() => {
               <td v-else class="date-col nowrap editable" title="Modifier la date" @click="startEdit(t, 'date')">{{ t.date }}</td>
 
               <td v-if="isEditing(t, 'payee')">
-                <input type="text" aria-label="Bénéficiaire" v-model="editText" @keydown.enter="commitText('payee')" @blur="commitText('payee')" @keydown.esc="cancelEdit" />
+                <FuzzyCombobox
+                  label="Bénéficiaire"
+                  :options="payeeOptions"
+                  :model-value="editText"
+                  allow-free-entry
+                  @update:model-value="editText = $event"
+                  @change="commitText('payee')"
+                  @keydown.esc="cancelEdit"
+                />
               </td>
               <td v-else class="editable" title="Modifier le bénéficiaire" @click="startEdit(t, 'payee')">{{ t.payee ?? '' }}</td>
 

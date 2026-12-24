@@ -210,6 +210,94 @@ describe('FuzzyCombobox — clavier (AC-F2.5)', () => {
   });
 });
 
+describe('FuzzyCombobox — saisie libre (allowFreeEntry)', () => {
+  const free = (props: Record<string, unknown> = {}) => mountBox({ allowFreeEntry: true, emptyLabel: undefined, ...props });
+
+  it('Entrée sans option surlignée valide le texte tapé, trimé', async () => {
+    free();
+    await openBox();
+    await type('  Nouveau bénéficiaire  ');
+    key('Enter');
+    await flushPromises();
+    expect(wrapper!.emitted('update:modelValue')?.[0]).toEqual(['Nouveau bénéficiaire']);
+    expect(wrapper!.emitted('change')?.[0]).toEqual(['Nouveau bénéficiaire']);
+    expect(listbox()).toBeNull();
+  });
+
+  it('aligne sur l\'écriture canonique d\'une option existante (casse/accents ignorés)', async () => {
+    free({ options: flat });
+    await openBox();
+    await type('epargne'); // correspondance exacte, casse/accents ignorés (pas la sous-séquence)
+    key('Enter');
+    await flushPromises();
+    expect(wrapper!.emitted('update:modelValue')?.[0]).toEqual(['a2']); // Épargne
+  });
+
+  it('blur valide le texte tapé', async () => {
+    free();
+    await openBox();
+    await type('Boulangerie');
+    input().dispatchEvent(new FocusEvent('blur'));
+    await flushPromises();
+    expect(wrapper!.emitted('update:modelValue')?.[0]).toEqual(['Boulangerie']);
+    expect(listbox()).toBeNull();
+  });
+
+  it('Tab valide le texte tapé', async () => {
+    free();
+    await openBox();
+    await type('Pharmacie');
+    key('Tab');
+    await flushPromises();
+    expect(wrapper!.emitted('update:modelValue')?.[0]).toEqual(['Pharmacie']);
+  });
+
+  it('masque « Aucun résultat » quand rien ne correspond', async () => {
+    free();
+    await openBox();
+    await type('zzz');
+    expect(document.body.textContent).not.toContain('Aucun résultat');
+    expect(listbox()).toBeTruthy();
+  });
+
+  it('flèche + Entrée sélectionne l\'option surlignée, pas le texte tapé', async () => {
+    free({ options: flat });
+    await openBox();
+    await type('a'); // filtre sur les deux options ; la première est « Courant »
+    key('ArrowDown');
+    await flushPromises();
+    key('Enter');
+    await flushPromises();
+    expect(wrapper!.emitted('update:modelValue')?.[0]).toEqual(['a1']);
+  });
+
+  it('focus puis blur sans frappe : aucune émission (sélection conservée)', async () => {
+    const onUpdate = vi.fn();
+    wrapper = mount(FuzzyCombobox, {
+      props: { options: grouped, modelValue: 'c3', label: 'X', emptyLabel: undefined, allowFreeEntry: true, onUpdate },
+      attachTo: document.body,
+    });
+    await openBox();
+    input().dispatchEvent(new FocusEvent('blur'));
+    await flushPromises();
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(input().value).toBe('Loyer');
+  });
+
+  it('Échap sans frappe : aucune émission', async () => {
+    const onUpdate = vi.fn();
+    wrapper = mount(FuzzyCombobox, {
+      props: { options: grouped, modelValue: 'c3', label: 'X', emptyLabel: undefined, allowFreeEntry: true, onUpdate },
+      attachTo: document.body,
+    });
+    await openBox();
+    key('Escape');
+    await flushPromises();
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(input().value).toBe('Loyer');
+  });
+});
+
 describe('FuzzyCombobox — souris & fermeture (AC-F2.3, AC-F2.5)', () => {
   it('le mousedown sur une option sélectionne et ferme', async () => {
     const onChange = vi.fn();
