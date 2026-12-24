@@ -9,6 +9,7 @@ import { CategoryUseCasesImpl, GroupUseCasesImpl } from './application/usecases/
 import { TransactionUseCasesImpl } from './application/usecases/transaction-use-cases.js';
 import { BankImportUseCasesImpl } from './application/usecases/bank-import-use-cases.js';
 import { BudgetUseCasesImpl } from './application/usecases/budget-use-cases.js';
+import { ReportUseCasesImpl } from './application/usecases/report-use-cases.js';
 import { Ynab4ImportServiceImpl } from './application/import/ynab4-import-service.js';
 import type { UseCases } from './presentation/http/routes.js';
 
@@ -24,6 +25,7 @@ export function createUseCases(stores: SqliteStores, opts: { nowMonth?: () => st
     imports: new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, transactions, stores.allocations, stores.categoryBalances),
     bankImports: new BankImportUseCasesImpl(stores.accounts, transactions, runInTransaction),
     budget: new BudgetUseCasesImpl(stores.transactions, stores.categories, stores.allocations, stores.accounts, stores.categoryBalances, opts.nowMonth),
+    reports: new ReportUseCasesImpl(stores.accounts, stores.transactions, opts.nowMonth),
   };
 }
 

@@ -5,6 +5,7 @@
 import type { Account, Category, CategoryGroup, Transaction } from '../../domain/entities.js';
 import type { Mins, TransactionSource, TransactionType } from '../../domain/value-objects/mins.js';
 import type { MonthBudgetView } from '../../domain/services/budget-service.js';
+import type { NetWorthView } from '../../domain/services/net-worth-service.js';
 import type { TransactionFilter } from './out.js';
 
 export interface CreateAccountInput {
@@ -132,4 +133,13 @@ export interface BudgetUseCases {
   monthBudget(month: string): MonthBudgetView;
   readyToAssign(month: string): { month: string; incomeMins: Mins; allocatedMins: Mins; readyToAssignMins: Mins };
   setMonthAllocations(month: string, allocations: ReadonlyArray<{ categoryId: string; allocatedMins: Mins }>): void;
+}
+
+export interface ReportUseCases {
+  /**
+   * Série mensuelle « Valeur nette » (SPEC.md §5). from/to : mois YYYY-MM bornes
+   * incluses (défauts : 1er mois d'activité → mois courant) ; accountIds : filtrage
+   * optionnel des comptes de la série.
+   */
+  netWorth(from?: string, to?: string, accountIds?: readonly string[]): NetWorthView;
 }

@@ -8,6 +8,7 @@ import type {
   Category,
   CategoryGroup,
   MonthBudget,
+  NetWorthReport,
   ReadyToAssign,
   Transaction,
   TransactionFilter,
@@ -108,4 +109,14 @@ export const api = {
   setAllocations: (month: string, allocations: Array<{ category_id: string; allocated_mins: number }>) =>
     request<MonthBudget>(`/api/budget/${month}/allocations`, { method: 'PUT', body: JSON.stringify({ allocations }) }),
   getReadyToAssign: (month: string) => request<ReadyToAssign>(`/api/ready-to-assign/${month}`),
+
+  // Rapport « Valeur nette » (SPEC ReportView §5)
+  getNetWorth: (filter: { from?: string; to?: string; accounts?: readonly string[] } = {}) =>
+    request<NetWorthReport>(
+      `/api/reports/net-worth${query({
+        from: filter.from,
+        to: filter.to,
+        accounts: filter.accounts && filter.accounts.length > 0 ? filter.accounts.join(',') : undefined,
+      })}`,
+    ),
 };

@@ -10,6 +10,7 @@ import type {
   Category,
   CategoryGroup,
   MonthBudget,
+  NetWorthReport,
   ReadyToAssign,
   Transaction,
   TransactionFilter,
@@ -28,6 +29,7 @@ export const useBudgetStore = defineStore('budget', () => {
   const error = ref<string | null>(null);
   const info = ref<string | null>(null);
   const bankReport = ref<BankImportReport | null>(null);
+  const netWorth = ref<NetWorthReport | null>(null);
 
   const openAccounts = computed(() => accounts.value.filter((a) => a.closed_at === null));
   const activeCategories = computed(() => categories.value.filter((c) => c.deleted_at === null));
@@ -69,6 +71,11 @@ export const useBudgetStore = defineStore('budget', () => {
 
   async function loadMonthData(m: string = month.value): Promise<void> {
     await Promise.all([loadBudget(m), loadReadyToAssign(m)]);
+  }
+
+  /** Série mensuelle « Valeur nette » (rapport YNAB4, SPEC.md §5). */
+  async function loadNetWorth(filter: { from?: string; to?: string; accounts?: readonly string[] } = {}): Promise<void> {
+    netWorth.value = await api.getNetWorth(filter);
   }
 
   async function init(): Promise<void> {
@@ -195,9 +202,9 @@ export const useBudgetStore = defineStore('budget', () => {
   }
 
   return {
-    accounts, allAccounts, groups, categories, transactions, month, budget, readyToAssign, error, info, bankReport,
+    accounts, allAccounts, groups, categories, transactions, month, budget, readyToAssign, error, info, bankReport, netWorth,
     openAccounts, activeCategories,
-    init, setMonth, loadMonthData, loadTransactions,
+    init, setMonth, loadMonthData, loadTransactions, loadNetWorth,
     addTransaction, updateTransaction, removeTransaction, mergeTransactions, importBankFile,
     createAccount, updateAccount, closeAccount,
     createGroup, renameGroup, deleteGroup,
