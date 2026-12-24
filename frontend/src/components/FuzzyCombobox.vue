@@ -1,3 +1,12 @@
+<script lang="ts">
+/** Option partagée des combobox (exportée pour les composants qui les consomment). */
+export interface ComboboxOption {
+  id: string;
+  label: string;
+  groupLabel?: string;
+}
+</script>
+
 <script setup lang="ts">
 /**
  * Combobox de recherche fuzzy (SPEC F2) — remplace les <select> natifs
@@ -16,12 +25,6 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { fuzzyFilter, normalize } from '../utils/fuzzy.js';
-
-interface ComboboxOption {
-  id: string;
-  label: string;
-  groupLabel?: string;
-}
 
 type Row =
   | { kind: 'option'; key: string; opt: ComboboxOption; index: number; optionId: string }

@@ -9,16 +9,15 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useBudgetStore } from '../stores/budget.js';
 import { accountBalanceMins } from '../utils/balance.js';
-import { formatMins, parseAmountInput } from '../utils/money.js';
+import { formatMins } from '../utils/money.js';
 import { currentDateKey, currentMonthKey, shiftMonth } from '../utils/dates.js';
 import { normalize } from '../utils/fuzzy.js';
-import IconAction from '../components/IconAction.vue';
 import AppModal from '../components/AppModal.vue';
 import AppAlerts from '../components/AppAlerts.vue';
-import FuzzyCombobox from '../components/FuzzyCombobox.vue';
-import type { Transaction, TransactionType } from '../api/types.js';
+import TransactionRow from '../components/TransactionRow.vue';
+import DraftRow, { type Draft } from '../components/DraftRow.vue';
+import type { Transaction } from '../api/types.js';
 
-type EditField = 'date' | 'payee' | 'note' | 'amount' | 'category';
 type ResizableCol = 'payee' | 'category' | 'note' | 'amount';
 type DatePreset = 'all' | 'this' | 'last' | 'year';
 
@@ -62,7 +61,6 @@ watch(accountId, () => {
   search.value = '';
   datePreset.value = 'all';
   draft.value = null;
-  editing.value = null;
   loadPrefs();
 });
 
@@ -136,11 +134,6 @@ function viewAmount(t: Transaction): number {
   return t.amount_mins;
 }
 
-/** Compte correspondant à un transfert, du point de vue du compte courant. */
-function counterpartyId(t: Transaction): string | null {
-  return t.account_id === accountId.value ? t.transfer_account_id : t.account_id;
-}
-
 function inDatePreset(date: string): boolean {
   switch (datePreset.value) {
     case 'all':
@@ -178,16 +171,6 @@ const unclearedSum = computed(() => accountRows.value.reduce((s, t) => s + (t.cl
 const opening = computed(() => account.value?.opening_balance_mins ?? 0);
 const clearedBalance = computed(() => opening.value + clearedSum.value);
 
-function categoryName(id: string | null): string {
-  if (!id) return '';
-  return store.categories.find((c) => c.id === id)?.name ?? '';
-}
-
-function accountName(id: string | null): string {
-  if (!id) return '';
-  return store.allAccounts.find((a) => a.id === id)?.name ?? '(compte inconnu)';
-}
-
 // --- SPEC F3 : options des combobox fuzzy « Enveloppe » / « Compte destination » ---
 // Enveloppe : catégories actives, groupées dans l'ordre des groupes du store
 // (miroir des anciens <optgroup> ; groupLabel = nom du groupe).
@@ -221,191 +204,17 @@ const accountOptions = computed(() =>
   store.openAccounts.filter((x) => x.id !== accountId.value).map((a) => ({ id: a.id, label: a.name })),
 );
 
-// --- édition en place cellule par cellule (AC-3.3) ---
-const editing = ref<{ id: string; field: EditField } | null>(null);
-const editText = ref('');
-const editType = ref<TransactionType>('expense');
-const editCategory = ref('');
-const editTransfer = ref('');
-
-function isEditing(t: Transaction, field: EditField): boolean {
-  return editing.value !== null && editing.value.id === t.id && editing.value.field === field;
-}
-
-/** Préremplit un éditeur de montant avec une chaîne analysable par parseAmountInput ("12,34"). */
-function amountToInput(mins: number): string {
-  const abs = Math.abs(mins);
-  const whole = Math.floor(abs / 100);
-  const cents = abs % 100;
-  return cents === 0 ? String(whole) : `${whole},${String(cents).padStart(2, '0')}`;
-}
-
-/** Clic sur une cellule non éditée : ouvre l'éditeur ; clic pendant l'édition : ignoré. */
-function onCategoryCellClick(t: Transaction): void {
-  if (!isEditing(t, 'category')) startEdit(t, 'category');
-}
-
-function onNoteCellClick(t: Transaction): void {
-  if (!isEditing(t, 'note')) startEdit(t, 'note');
-}
-
-function startEdit(t: Transaction, field: EditField): void {
-  editing.value = { id: t.id, field };
-  editText.value = '';
-  if (field === 'date') editText.value = t.date;
-  else if (field === 'payee') editText.value = t.payee ?? '';
-  else if (field === 'note') editText.value = t.note ?? '';
-  else if (field === 'amount') editText.value = amountToInput(t.amount_mins);
-  else {
-    editType.value = t.type;
-    editCategory.value = t.category_id ?? '';
-    editTransfer.value = t.transfer_account_id ?? '';
-  }
-}
-
-function cancelEdit(): void {
-  editing.value = null;
-}
-
 function setError(e: unknown): void {
   store.error = e instanceof Error ? e.message : String(e);
 }
 
-async function commitText(field: 'date' | 'payee' | 'note'): Promise<void> {
-  if (editing.value === null) return;
-  const { id } = editing.value;
-  editing.value = null;
-  const patch: Record<string, unknown> =
-    field === 'date'
-      ? { date: editText.value }
-      : field === 'payee'
-        ? { payee: editText.value.trim() || null }
-        : { note: editText.value.trim() || null };
-  try {
-    await store.updateTransaction(id, patch);
-  } catch (e) {
-    setError(e);
-  }
-}
-
-async function commitAmount(): Promise<void> {
-  if (editing.value === null) return;
-  const mins = parseAmountInput(editText.value);
-  if (mins === null || mins <= 0) {
-    store.error = 'Saisissez un montant valide (ex. 12,34).'; // AC-3.2 : l'éditeur reste ouvert
-    return;
-  }
-  const { id } = editing.value;
-  editing.value = null;
-  try {
-    await store.updateTransaction(id, { amount_mins: mins }); // grandeur positive ; le backend applique le signe (A3)
-  } catch (e) {
-    setError(e);
-  }
-}
-
-// AC-3.4 : le sélecteur de type vit dans l'éditeur de la cellule « Enveloppe » ;
-// le changement de type ne valide qu'avec le champ contextuel (patch atomique).
-function onEditTypeChange(t: TransactionType): void {
-  editType.value = t;
-  editCategory.value = '';
-  editTransfer.value = '';
-}
-
-async function commitCategory(): Promise<void> {
-  if (editing.value === null) return;
-  const type = editType.value;
-  if (type === 'expense' && !editCategory.value && account.value?.on_budget) {
-    store.error = 'Une dépense d\'un compte du budget exige une enveloppe.';
-    return;
-  }
-  if (type === 'transfer') {
-    if (!editTransfer.value) {
-      store.error = 'Un transfert nécessite un compte destination.';
-      return;
-    }
-    if (editTransfer.value === accountId.value) {
-      store.error = 'Le compte destination doit être différent du compte source.';
-      return;
-    }
-  }
-  const { id } = editing.value;
-  editing.value = null;
-  // Dépense et revenu partagent la même forme : category_id (optionnel pour le revenu,
-  // FR-11 ; exigé pour la dépense d'un compte du budget, vérifié ci-dessus) ; le transfert
-  // porte un compte destination.
-  const patch: Record<string, unknown> =
-    type === 'transfer'
-      ? { type, category_id: null, transfer_account_id: editTransfer.value }
-      : { type, category_id: editCategory.value || null, transfer_account_id: null };
-  try {
-    await store.updateTransaction(id, patch);
-  } catch (e) {
-    setError(e);
-  }
-}
-
 // --- ligne brouillon « + Ajouter une transaction » (AC-3.1) ---
-interface Draft {
-  type: TransactionType;
-  date: string;
-  amountText: string;
-  categoryId: string;
-  transferAccountId: string;
-  payee: string;
-  note: string;
-}
+// L'état du brouillon vit dans le composant DraftRow (isolation perf : une frappe
+// ne redessine que la ligne brouillon, pas les milliers de lignes du registre).
 const draft = ref<Draft | null>(null);
 
 function startDraft(): void {
   draft.value = { type: 'expense', date: currentDateKey(), amountText: '', categoryId: '', transferAccountId: '', payee: '', note: '' };
-  editing.value = null;
-}
-
-function onDraftTypeChange(t: TransactionType): void {
-  if (!draft.value) return;
-  draft.value.type = t;
-  draft.value.categoryId = '';
-  draft.value.transferAccountId = '';
-}
-
-async function saveDraft(): Promise<void> {
-  const d = draft.value;
-  if (d === null) return;
-  const mins = parseAmountInput(d.amountText);
-  if (mins === null || mins <= 0) {
-    store.error = 'Saisissez un montant valide (ex. 12,34).';
-    return;
-  }
-  if (d.type === 'expense' && !d.categoryId && account.value?.on_budget) {
-    store.error = 'Une dépense d\'un compte du budget exige une enveloppe.';
-    return;
-  }
-  if (d.type === 'transfer') {
-    if (!d.transferAccountId) {
-      store.error = 'Un transfert nécessite un compte destination.';
-      return;
-    }
-    if (d.transferAccountId === accountId.value) {
-      store.error = 'Le compte destination doit être différent du compte source.';
-      return;
-    }
-  }
-  try {
-    await store.addTransaction({
-      account_id: accountId.value,
-      category_id: d.type === 'transfer' ? null : d.categoryId || null,
-      transfer_account_id: d.type === 'transfer' ? d.transferAccountId : null,
-      date: d.date,
-      amount_mins: mins, // grandeur positive ; le backend applique la convention de signe (A3)
-      type: d.type,
-      note: d.note || null,
-      payee: d.payee || null,
-    });
-    draft.value = null;
-  } catch (e) {
-    setError(e);
-  }
 }
 
 // --- suppression avec confirmation (AC-3.5) ---
@@ -435,14 +244,6 @@ async function confirmReconcile(): Promise<void> {
   reconcileOpen.value = false;
 }
 
-async function toggleCleared(t: Transaction): Promise<void> {
-  try {
-    await store.updateTransaction(t.id, { cleared: !t.cleared });
-  } catch (e) {
-    setError(e);
-  }
-}
-
 // --- Import relevé bancaire LCL + fusion manuelle (SPEC §8) ---
 const fileInput = ref<HTMLInputElement | null>(null);
 const importReportOpen = ref(false);
@@ -450,11 +251,6 @@ const mergeSel = ref<string[]>([]);
 
 /** Vrai s'il existe des lignes d'origine bancaire dans la vue courante. */
 const hasBankRows = computed(() => rows.value.some((t) => t.source === 'bank'));
-
-/** Ligne bancaire à classer : dépense d'origine « bank » sans enveloppe. */
-function needsCategory(t: Transaction): boolean {
-  return t.source === 'bank' && t.type === 'expense' && !t.category_id;
-}
 
 function pickFile(): void {
   fileInput.value?.click();
@@ -591,161 +387,42 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <!-- AC-3.1 : ligne brouillon en tête de liste -->
-            <tr v-if="draft" class="draft-row">
-              <td v-if="hasBankRows" class="merge-col" />
-              <td class="cleared-col" />
-              <td class="date-col nowrap">
-                <input type="date" aria-label="Date" v-model="draft.date" />
-              </td>
-              <td>
-                <FuzzyCombobox
-                  label="Bénéficiaire"
-                  :options="payeeOptions"
-                  :model-value="draft.payee"
-                  allow-free-entry
-                  @update:model-value="draft.payee = $event"
-                />
-              </td>
-              <td v-if="visibleCols.category" class="cell-editor">
-                <select aria-label="Type" :value="draft.type" @change="onDraftTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
-                  <option value="expense">Dépense</option>
-                  <option value="income">Revenu</option>
-                  <option value="transfer">Transfert</option>
-                </select>
-                <!-- Dépense ET revenu portent une enveloppe (FR-11 : optionnelle pour le revenu,
-                     exigée pour la dépense d'un compte du budget) ; le transfert porte une destination.
-                     SPEC F3 : combobox fuzzy live (sous-séquence) plutôt que <select> natif. -->
-                <FuzzyCombobox
-                  v-if="draft.type !== 'transfer'"
-                  label="Enveloppe"
-                  empty-label="— enveloppe —"
-                  :options="envelopeOptions"
-                  :model-value="draft.categoryId"
-                  @update:model-value="draft.categoryId = $event"
-                />
-                <FuzzyCombobox
-                  v-else
-                  label="Compte destination"
-                  empty-label="— destination —"
-                  :options="accountOptions"
-                  :model-value="draft.transferAccountId"
-                  @update:model-value="draft.transferAccountId = $event"
-                />
-              </td>
-              <td v-if="visibleCols.note">
-                <input type="text" aria-label="Note" placeholder="Note" v-model="draft.note" />
-              </td>
-              <td class="num">
-                <input type="text" class="num amount-input" inputmode="decimal" aria-label="Montant (€)" placeholder="0,00" v-model="draft.amountText" @keydown.enter="saveDraft" />
-              </td>
-              <td class="actions-col">
-                <button type="button" @click="saveDraft">Enregistrer</button>
-                <button type="button" class="secondary" @click="draft = null">Annuler</button>
-              </td>
-            </tr>
+            <!-- AC-3.1 : ligne brouillon en tête de liste — composant isolé (perf frappe :
+                 une frappe ne redessine que la ligne brouillon, pas les ~7 000 lignes du registre) -->
+            <DraftRow
+              v-if="draft"
+              :draft="draft"
+              :account-id="accountId"
+              :on-budget="account?.on_budget ?? false"
+              :show-category="visibleCols.category"
+              :show-note="visibleCols.note"
+              :has-bank-rows="hasBankRows"
+              :payee-options="payeeOptions"
+              :envelope-options="envelopeOptions"
+              :account-options="accountOptions"
+              @saved="draft = null"
+              @cancel="draft = null"
+            />
 
-            <tr v-for="t in rows" :key="t.id" :class="{ uncleared: !t.cleared, 'needs-category': needsCategory(t) }">
-              <td v-if="hasBankRows" class="merge-col">
-                <input type="checkbox" :checked="mergeSel.includes(t.id)" :aria-label="`Sélectionner la transaction ${t.date} pour la fusionner`" @change="toggleMerge(t.id)" />
-              </td>
-              <td class="cleared-col">
-                <input
-                  type="checkbox"
-                  :checked="t.cleared"
-                  :aria-label="`Marquer ${t.date} ${t.payee ?? ''} comme réglée`"
-                  @change="toggleCleared(t)"
-                />
-              </td>
-              <!-- AC-3.3 : édition en place cellule par cellule -->
-              <td v-if="isEditing(t, 'date')" class="date-col nowrap">
-                <input type="date" aria-label="Date" v-model="editText" @change="commitText('date')" @keydown.esc="cancelEdit" />
-              </td>
-              <td v-else class="date-col nowrap editable" title="Modifier la date" @click="startEdit(t, 'date')">{{ t.date }}</td>
-
-              <td v-if="isEditing(t, 'payee')">
-                <FuzzyCombobox
-                  label="Bénéficiaire"
-                  :options="payeeOptions"
-                  :model-value="editText"
-                  allow-free-entry
-                  @update:model-value="editText = $event"
-                  @change="commitText('payee')"
-                  @keydown.esc="cancelEdit"
-                />
-              </td>
-              <td v-else class="editable" title="Modifier le bénéficiaire" @click="startEdit(t, 'payee')">{{ t.payee ?? '' }}</td>
-
-              <td
-                v-if="visibleCols.category"
-                :class="{ 'cell-editor': isEditing(t, 'category'), editable: !isEditing(t, 'category') }"
-                :title="isEditing(t, 'category') ? undefined : `Modifier le type / l'enveloppe`"
-                @click="onCategoryCellClick(t)"
-              >
-                <template v-if="isEditing(t, 'category')">
-                  <select aria-label="Type" :value="editType" @change="onEditTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
-                    <option value="expense">Dépense</option>
-                    <option value="income">Revenu</option>
-                    <option value="transfer">Transfert</option>
-                  </select>
-                  <!-- Dépense ET revenu portent une enveloppe (FR-11) ; le transfert, une destination.
-                       SPEC F3 : combobox fuzzy live ; la sélection émet change → commitCategory immédiat. -->
-                  <FuzzyCombobox
-                    v-if="editType !== 'transfer'"
-                    label="Enveloppe"
-                    empty-label="— enveloppe —"
-                    :options="envelopeOptions"
-                    :model-value="editCategory"
-                    @update:model-value="editCategory = $event"
-                    @change="commitCategory"
-                  />
-                  <FuzzyCombobox
-                    v-else
-                    label="Compte destination"
-                    empty-label="— destination —"
-                    :options="accountOptions"
-                    :model-value="editTransfer"
-                    @update:model-value="editTransfer = $event"
-                    @change="commitCategory"
-                  />
-                </template>
-                <template v-else>
-                  <span :class="{ 'transfer-cell': t.type === 'transfer' }" class="cell-body">
-                    <template v-if="t.type === 'transfer'">
-                      {{ t.account_id === accountId ? '→' : '←' }} {{ accountName(counterpartyId(t)) }}
-                    </template>
-                    <template v-else-if="t.type === 'income'">{{ categoryName(t.category_id) || '—' }}</template>
-                    <template v-else>
-                      <span v-if="needsCategory(t)" class="badge-warn" title="À classer : aucune enveloppe assignée">à classer</span>
-                      {{ categoryName(t.category_id) }}
-                    </template>
-                  </span>
-                </template>
-              </td>
-
-              <td v-if="visibleCols.note" :class="{ editable: !isEditing(t, 'note') }" :title="isEditing(t, 'note') ? undefined : 'Modifier la note'" @click="onNoteCellClick(t)">
-                <template v-if="isEditing(t, 'note')">
-                  <input type="text" aria-label="Note" v-model="editText" @keydown.enter="commitText('note')" @blur="commitText('note')" @keydown.esc="cancelEdit" />
-                </template>
-                <template v-else>
-                  <span class="cell-body">{{ t.note ?? '' }}</span>
-                </template>
-              </td>
-
-              <!-- SPEC C2 AC2.2 : colonne « Montant » fusionnée, signée -->
-              <td v-if="isEditing(t, 'amount')" class="num">
-                <input type="text" class="num amount-input" inputmode="decimal" aria-label="Montant (€)" v-model="editText" @keydown.enter="commitAmount" @blur="commitAmount" @keydown.esc="cancelEdit" />
-              </td>
-              <td v-else class="num editable" title="Modifier le montant" @click="startEdit(t, 'amount')">
-                <span :class="{ negative: viewAmount(t) < 0 }">{{ formatMins(viewAmount(t)) }}</span>
-              </td>
-
-              <td class="actions-col">
-                <button type="button" class="icon-btn" :aria-label="`Supprimer la transaction ${t.date}`" title="Supprimer la transaction" @click="confirmDelete = t">
-                  <IconAction name="trash" />
-                </button>
-              </td>
-            </tr>
+            <!-- AC-3.3 : édition en place cellule par cellule — chaque ligne est un composant
+                 isolé : l'état d'édition (texte, type, enveloppe) lui est propre, donc une
+                 frappe dans une cellule ne redessine que cette ligne. -->
+            <TransactionRow
+              v-for="t in rows"
+              :key="t.id"
+              :t="t"
+              :account-id="accountId"
+              :show-category="visibleCols.category"
+              :show-note="visibleCols.note"
+              :has-bank-rows="hasBankRows"
+              :merged="mergeSel.includes(t.id)"
+              :on-budget="account?.on_budget ?? false"
+              :payee-options="payeeOptions"
+              :envelope-options="envelopeOptions"
+              :account-options="accountOptions"
+              @delete="confirmDelete = $event"
+              @toggle-merge="toggleMerge($event)"
+            />
           </tbody>
         </table>
         <p v-if="rows.length === 0" class="muted empty-note">Aucune transaction{{ search || datePreset !== 'all' ? ' pour ces filtres' : '' }}.</p>
