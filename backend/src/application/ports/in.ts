@@ -36,6 +36,18 @@ export interface CategoryUseCases {
   listCategories(opts: { groupId?: string; includeDeleted?: boolean }): Category[];
 }
 
+/**
+ * Sous-ligne d'un éclat en entrée API (SPEC.md v2.0 §6.1) : montants en GRANDEURS
+ * POSITIVES (FR-02 / A3) — le backend applique le signe selon le type de la parente.
+ * R2 : `transferAccountId` OU `payee`, jamais les deux.
+ */
+export interface SplitLineInput {
+  categoryId?: string | null;
+  transferAccountId?: string | null;
+  payee?: string | null;
+  amountMins: Mins; // grandeur positive
+}
+
 export interface CreateTransactionInput {
   accountId: string;
   categoryId?: string | null;
@@ -49,6 +61,12 @@ export interface CreateTransactionInput {
   cleared?: boolean;
   /** Origine de la ligne (défaut 'manual'). L'import d'un relevé bancaire passe 'bank'. */
   source?: TransactionSource;
+  /**
+   * Éclat (« Split (multiple categories)… ») : absent = inchangé (PATCH) ou aucun
+   * éclat (POST) ; tableau non vide = remplace l'ensemble des sous-lignes (Σ == montant
+   * global, R1) ; tableau vide = supprime l'éclat.
+   */
+  splits?: SplitLineInput[];
 }
 
 export type UpdateTransactionInput = Partial<CreateTransactionInput>;

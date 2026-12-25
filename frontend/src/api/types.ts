@@ -31,6 +31,18 @@ export interface Category {
   deleted_at: string | null;
 }
 
+/** Sous-ligne d'un éclat (« Split (multiple categories)… », SPEC.md v2.0 §6.1). */
+export interface SplitLine {
+  id: string;
+  transaction_id: string;
+  position: number;
+  category_id: string | null;
+  transfer_account_id: string | null;
+  payee: string | null;
+  /** Signé selon FR-02 (même convention que la transaction parente). */
+  amount_mins: number;
+}
+
 export interface Transaction {
   id: string;
   account_id: string;
@@ -45,6 +57,8 @@ export interface Transaction {
   cleared: boolean;
   /** Origine : 'manual' (saisie) ou 'bank' (import relevé bancaire). Absent = 'manual'. */
   source?: TransactionSource;
+  /** Sous-lignes d'un éclat ; absent si la transaction n'est pas éclatée. */
+  splits?: SplitLine[];
   created_at: string;
   updated_at: string;
 }

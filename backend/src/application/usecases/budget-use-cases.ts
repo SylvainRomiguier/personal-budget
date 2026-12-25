@@ -5,9 +5,11 @@ import { InvalidInputError, NotFoundError } from '../../domain/errors.js';
 import { isMins, type Mins } from '../../domain/value-objects/mins.js';
 import { MonthPeriod } from '../../domain/value-objects/month-period.js';
 import {
+  allocationRows,
   buildMonthBudgetView,
   carryoverBalanceMins,
   envelopeIncomeMins,
+  indexSplits,
   readyToAssignMins,
   type MonthBudgetView,
 } from '../../domain/services/budget-service.js';
@@ -16,6 +18,7 @@ import type {
   AllocationRepository,
   CategoryBalanceRepository,
   CategoryRepository,
+  SplitRepository,
   TransactionRepository,
 } from '../ports/out.js';
 import type { BudgetUseCases } from '../ports/in.js';
@@ -39,6 +42,7 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     private readonly allocations: AllocationRepository,
     private readonly accounts: AccountRepository,
     private readonly categoryBalances: CategoryBalanceRepository,
+    private readonly splits: SplitRepository,
     /** Mois courant (injectable pour les tests) ; défaut : horloge système. */
     private readonly nowMonth: () => string = systemCurrentMonth,
   ) {}
@@ -64,6 +68,8 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
       ? new Map(this.categoryBalances.listForMonth(period.key).map((b) => [b.categoryId, b.balanceMins]))
       : undefined;
     const allTransactions = this.transactions.list({});
+    const allSplits = this.splits.listAll();
+    const splitsByTx = indexSplits(allSplits);
     const allAllocations = this.allocations.listAll();
     const allBalances = this.categoryBalances.listAll();
     // Anchor = dernier mois importé strictement avant le mois courant (dernier mois
@@ -75,7 +81,7 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     let carryOffset: Map<string, Mins> | undefined;
     if (!isPast && anchor !== null) {
       const computedAnchor = carryoverBalanceMins(
-        allTransactions,
+        allocationRows(allTransactions, splitsByTx),
         allAllocations,
         anchor,
         { onBudgetAccountIds: onBudget, closedAccountIds: closed },
@@ -95,6 +101,7 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
       classification: { onBudgetAccountIds: onBudget, closedAccountIds: closed },
       importedBalances,
       carryOffset,
+      splits: allSplits,
     });
   }
 
@@ -103,7 +110,10 @@ export class BudgetUseCasesImpl implements BudgetUseCases {
     // Base YNAB4 (AC-R2) : income = this(M) + next(M−1) — seuls les revenus
     // catégorisés dans les enveloppes Income comptent ; un revenu non catégorisé
     // n'est pas compté. (totals.income_mins de buildMonthBudgetView inchangé.)
-    const transactions = this.transactions.list({});
+    const transactions = allocationRows(
+      this.transactions.list({}),
+      indexSplits(this.splits.listAll()),
+    );
     const categories = this.categories.listCategories({ includeDeleted: true });
     const prevKey = shiftMonthKey(period.key, -1);
     const incomeMins =

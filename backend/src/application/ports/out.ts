@@ -3,7 +3,7 @@
  * L'infrastructure (SQLite) les implémente ; le domaine/application ne connaît
  * que ces interfaces (D — dépendre d'abstractions).
  */
-import type { Account, Allocation, Category, CategoryGroup, Transaction } from '../../domain/entities.js';
+import type { Account, Allocation, Category, CategoryGroup, SplitLine, Transaction } from '../../domain/entities.js';
 import type { Mins, TransactionType } from '../../domain/value-objects/mins.js';
 
 export interface AccountRepository {
@@ -45,6 +45,19 @@ export interface TransactionRepository {
   softDelete(id: string, deletedAt: string): void;
   findById(id: string): Transaction | null;
   list(filter: TransactionFilter): Transaction[];
+}
+
+/**
+ * Sous-lignes d'éclats (« Split (multiple categories)… », SPEC.md v2.0 §6.1).
+ * Remplacement en lot par transaction (atomique côté use case).
+ */
+export interface SplitRepository {
+  /** Remplace intégralement les sous-lignes d'une transaction (position = ordre). */
+  replaceFor(transactionId: string, lines: ReadonlyArray<SplitLine>): void;
+  /** Sous-lignes des transactions données (ordre position par transaction). */
+  listForTransactionIds(ids: readonly string[]): SplitLine[];
+  /** Toutes les sous-lignes (agrégations budget). */
+  listAll(): SplitLine[];
 }
 
 export interface ImportRepository {

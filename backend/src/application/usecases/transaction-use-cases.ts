@@ -9,12 +9,12 @@
  *  - NotFoundError       → 404 (transaction inconnue sur PATCH/DELETE)
  */
 import { randomUUID } from 'node:crypto';
-import type { Transaction } from '../../domain/entities.js';
+import type { SplitLine, Transaction } from '../../domain/entities.js';
 import { BusinessRuleError, InvalidInputError, NotFoundError } from '../../domain/errors.js';
 import { isMins, signedAmount, type Mins } from '../../domain/value-objects/mins.js';
 import { assertValidTransfer } from '../../domain/services/transfer-service.js';
-import type { AccountRepository, CategoryRepository, TransactionFilter, TransactionRepository } from '../ports/out.js';
-import type { CreateTransactionInput, TransactionUseCases, UpdateTransactionInput } from '../ports/in.js';
+import type { AccountRepository, CategoryRepository, SplitRepository, TransactionFilter, TransactionRepository } from '../ports/out.js';
+import type { CreateTransactionInput, SplitLineInput, TransactionUseCases, UpdateTransactionInput } from '../ports/in.js';
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -35,12 +35,23 @@ export const UNKNOWN_CATEGORY = 'unknown_category';
 export const EXPENSE_WITHOUT_CATEGORY = 'expense_without_category';
 export const TRANSFER_TARGET_REQUIRED = 'transfer_target_required';
 export const MERGE_INVALID = 'merge_invalid';
+/** R1 (SPEC.md v2.0 §6.1) : Σ sous-lignes ≠ montant global de la parente. */
+export const SPLIT_TOTAL_MISMATCH = 'split_total_mismatch';
+/** R6 (SPEC.md v2.0 §6.1) : sous-ligne d'un transfert avec un autre compte que la parente. */
+export const SPLIT_TRANSFER_CONFLICT = 'split_transfer_conflict';
+
+/** Format monétaire lisible pour les messages métier (affichage uniquement). */
+function fmtMins(m: Mins): string {
+  const sign = m < 0 ? '-' : '';
+  return `${sign}${(Math.abs(m) / 100).toFixed(2).replace('.', ',')} €`;
+}
 
 export class TransactionUseCasesImpl implements TransactionUseCases {
   constructor(
     private readonly transactions: TransactionRepository,
     private readonly categories: CategoryRepository,
     private readonly accounts: AccountRepository,
+    private readonly splits: SplitRepository,
     private readonly runInTransaction: <T>(fn: () => T) => T,
   ) {}
 
@@ -67,6 +78,12 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       const payee = keep.payee?.trim() ? keep.payee : merge.payee;
       const note = keep.note?.trim() ? keep.note : merge.note;
       this.transactions.update(keepId, { date: merge.date, amountMins: merge.amountMins, cleared: true, payee, note });
+      // R1 : si keep portait un éclat, le montant changeant peut déséquilibrer le Σ ;
+      // on refuse plutôt que de laisser un éclat incohérent en base.
+      const keepSplits = this.splits.listForTransactionIds([keepId]);
+      if (keepSplits.length > 0) {
+        this.validateSplitLines(this.transactions.findById(keepId)!, keepSplits);
+      }
       this.transactions.softDelete(mergeId, now);
     });
     return this.transactions.findById(keepId)!;
@@ -93,9 +110,14 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       createdAt: now,
       updatedAt: now,
     };
-    this.applyAndValidate(draft, input);
+    this.applyAndValidate(draft, input, (input.splits?.length ?? 0) > 0);
     this.ensureReferencesExist(draft);
-    this.transactions.insert(draft);
+    const lines = this.resolveSplits(draft, input.splits, []);
+    this.runInTransaction(() => {
+      this.transactions.insert(draft);
+      if (lines.length > 0) this.splits.replaceFor(draft.id, lines);
+    });
+    draft.splits = lines.length > 0 ? lines : undefined;
     return draft;
   }
 
@@ -103,7 +125,11 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
     const existing = this.transactions.findById(id);
     if (!existing) throw new NotFoundError('Transaction', id);
     const merged: Transaction = { ...existing };
-    this.applyAndValidate(merged, patch);
+    const existingSplits = this.splits.listForTransactionIds([id]);
+    // FR-10 parent : exempté quand des sous-lignes existent (ou seront écrites) —
+    // c'est R3 qui exige une enveloppe par sous-ligne, pas la parente.
+    const splitsProvided = patch.splits === undefined ? existingSplits.length > 0 : patch.splits.length > 0;
+    this.applyAndValidate(merged, patch, splitsProvided);
     this.ensureReferencesExist(merged);
     // Règle « enveloppe ⇒ réglée » (SPEC §6.5) : attribuer une enveloppe à une
     // transaction bancaire d'abord non catégorisée (category_id NULL → non null) la règle
@@ -112,18 +138,24 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       merged.cleared = true;
     }
     merged.updatedAt = new Date().toISOString();
-    this.transactions.update(id, {
-      accountId: merged.accountId,
-      categoryId: merged.categoryId,
-      transferAccountId: merged.transferAccountId,
-      date: merged.date,
-      amountMins: merged.amountMins,
-      type: merged.type,
-      note: merged.note,
-      payee: merged.payee,
-      cleared: merged.cleared,
+    const lines = this.resolveSplits(merged, patch.splits, existingSplits);
+    this.runInTransaction(() => {
+      this.transactions.update(id, {
+        accountId: merged.accountId,
+        categoryId: merged.categoryId,
+        transferAccountId: merged.transferAccountId,
+        date: merged.date,
+        amountMins: merged.amountMins,
+        type: merged.type,
+        note: merged.note,
+        payee: merged.payee,
+        cleared: merged.cleared,
+      });
+      this.splits.replaceFor(id, lines);
     });
-    return this.transactions.findById(id)!;
+    const updated = this.transactions.findById(id)!;
+    updated.splits = lines.length > 0 ? lines : undefined;
+    return updated;
   }
 
   deleteTransaction(id: string): void {
@@ -134,14 +166,116 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
   }
 
   listTransactions(filter: TransactionFilter): Transaction[] {
-    return this.transactions.list({ ...filter, includeDeleted: false });
+    const list = this.transactions.list({ ...filter, includeDeleted: false });
+    const byTx = new Map<string, SplitLine[]>();
+    for (const s of this.splits.listForTransactionIds(list.map((t) => t.id))) {
+      const lines = byTx.get(s.transactionId);
+      if (lines) lines.push(s);
+      else byTx.set(s.transactionId, [s]);
+    }
+    for (const t of list) t.splits = byTx.get(t.id);
+    return list;
+  }
+
+  /**
+   * Résout les sous-lignes d'un éclat (SPÉC.md v2.0 §6.1) : entrée API absente ⇒ on
+   * re-vérifie les sous-lignes existantes contre la nouvelle parente ; entrée présente ⇒
+   * on remplace l'ensemble (tableau vide = suppression). Montants en grandeurs
+   * positives en entrée, signés ici selon le type de la parente (FR-02).
+   */
+  private resolveSplits(
+    parent: Transaction,
+    input: SplitLineInput[] | undefined,
+    existing: SplitLine[],
+  ): SplitLine[] {
+    let lines: SplitLine[];
+    if (input === undefined) {
+      lines = existing;
+    } else {
+      lines = input.map((s, index) => {
+        if (!isMins(s.amountMins) || s.amountMins <= 0) {
+          throw new InvalidInputError('amount_mins d\'une sous-ligne doit être un entier positif');
+        }
+        const payee = (s.payee ?? '').trim();
+        const transferAccountId = s.transferAccountId ?? null;
+        if (transferAccountId !== null && payee !== '') {
+          throw new InvalidInputError(
+            'Une sous-ligne d\'éclat porte soit un compte de transfert, soit un bénéficiaire, pas les deux (R2)',
+          );
+        }
+        return {
+          id: randomUUID(),
+          transactionId: parent.id,
+          position: index,
+          categoryId: s.categoryId ?? null,
+          transferAccountId,
+          payee: payee === '' ? null : payee,
+          amountMins: signedAmount(parent.type, s.amountMins),
+        };
+      });
+    }
+    this.validateSplitLines(parent, lines);
+    // Invariant : si des sous-lignes existent, la parente ne porte plus d'enveloppe
+    // propre — les agrégations budget passent par les sous-lignes.
+    if (lines.length > 0) parent.categoryId = null;
+    return lines;
+  }
+
+  /** Règles R2→R4, R6 sur UNE sous-ligne d'éclat (SPÉC.md v2.0 §6.1). */
+  private validateSplitLine(parent: Transaction, line: SplitLine): void {
+    if (line.transferAccountId !== null && line.payee !== null) {
+      throw new InvalidInputError(
+        'Une sous-ligne d\'éclat porte soit un compte de transfert, soit un bénéficiaire, pas les deux (R2)',
+      );
+    }
+    if (line.transferAccountId !== null) {
+      if (!this.accounts.findById(line.transferAccountId)) {
+        throw new BusinessRuleError(UNKNOWN_ACCOUNT, `Compte inconnu : ${line.transferAccountId}`);
+      }
+      assertValidTransfer(parent.accountId, line.transferAccountId);
+      if (parent.type === 'transfer' && line.transferAccountId !== parent.transferAccountId) {
+        throw new BusinessRuleError(
+          SPLIT_TRANSFER_CONFLICT,
+          'Dans un éclat de transfert, chaque sous-ligne porte le compte de la parente (R6)',
+        );
+      }
+    }
+    if (line.categoryId !== null) {
+      const category = this.categories.findCategoryById(line.categoryId);
+      if (!category || category.deletedAt !== null) {
+        throw new BusinessRuleError(UNKNOWN_CATEGORY, `Enveloppe inconnue ou supprimée : ${line.categoryId}`);
+      }
+      return;
+    }
+    // R3 : enveloppe exigée par sous-ligne pour une dépense d'un compte du budget.
+    const account = this.accounts.findById(parent.accountId);
+    if (parent.type === 'expense' && account !== null && account.onBudget && parent.source !== 'bank') {
+      throw new BusinessRuleError(
+        EXPENSE_WITHOUT_CATEGORY,
+        'Chaque sous-ligne d\'une dépense d\'un compte du budget exige une enveloppe (R3)',
+      );
+    }
+  }
+
+  /** R1→R6 sur l'ensemble des sous-lignes d'un éclat (SPÉC.md v2.0 §6.1). */
+  private validateSplitLines(parent: Transaction, lines: SplitLine[]): void {
+    if (lines.length === 0) return;
+    for (const line of lines) this.validateSplitLine(parent, line);
+    // R1 : Σ sous-lignes == montant signé de la parente.
+    const sum = lines.reduce((acc, line) => acc + line.amountMins, 0);
+    if (sum !== parent.amountMins) {
+      throw new BusinessRuleError(
+        SPLIT_TOTAL_MISMATCH,
+        `La somme des sous-lignes (${fmtMins(sum)}) ne correspond pas au montant global (${fmtMins(parent.amountMins)}) — écart : ${fmtMins(sum - parent.amountMins)}`,
+      );
+    }
   }
 
   /**
    * Valide un brouillon de transaction et normalise ses champs métier :
    * convention de signe (FR-02), règles par type (FR-10/11/12).
    */
-  private applyAndValidate(target: Transaction, input: Partial<CreateTransactionInput>): void {
+  private applyAndValidate(target: Transaction, input: Partial<CreateTransactionInput>, splitsPresent: boolean): void {
     if (input.type !== undefined) target.type = input.type;
     if (input.accountId !== undefined) target.accountId = input.accountId.trim();
     if (input.categoryId !== undefined) target.categoryId = input.categoryId;
@@ -161,8 +295,7 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
     assertValidDate(target.date);
 
     // --- montant : grandeur positive en entrée (A3), signe appliqué selon le type (FR-02) ---
-    const magnitude: Mins =
-      input.amountMins !== undefined ? input.amountMins : Math.abs(target.amountMins);
+    const magnitude: Mins = input.amountMins ?? Math.abs(target.amountMins);
     if (!isMins(magnitude) || magnitude <= 0) {
       throw new InvalidInputError('amount_mins doit être un entier positif');
     }
@@ -178,7 +311,13 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
         // L'import d'un relevé bancaire (source='bank') contourne volontairement FR-10
         // (SPEC §6.5) : une dépense bancaire sans enveloppe est légitime ; c'est le badge
         // UI (§6.6) qui invite à catégoriser, pas un blocage.
-        if (!target.categoryId && account !== null && account.onBudget && target.source !== 'bank') {
+        if (
+          !target.categoryId &&
+          account !== null &&
+          account.onBudget &&
+          target.source !== 'bank' &&
+          !splitsPresent // un éclat porte ses enveloppes par sous-ligne (R3)
+        ) {
           throw new BusinessRuleError(EXPENSE_WITHOUT_CATEGORY, 'Une dépense d\'un compte du budget exige une enveloppe (category_id)');
         }
         break;

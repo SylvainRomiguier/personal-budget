@@ -4,12 +4,14 @@
  * 18 routes v1 (tableau §7 des spécifications).
  */
 import type { FastifyInstance } from 'fastify';
+import type { z } from 'zod';
 import { InvalidInputError } from '../../domain/errors.js';
 import { MonthPeriod } from '../../domain/value-objects/month-period.js';
 import type {
   Account,
   Category,
   CategoryGroup,
+  SplitLine,
   Transaction,
 } from '../../domain/entities.js';
 import type {
@@ -23,6 +25,7 @@ import type {
   Ynab4ImportUseCases,
 } from '../../application/ports/in.js';
 import type { TransactionFilter } from '../../application/ports/out.js';
+import type { SplitLineInput } from '../../application/ports/in.js';
 import {
   allocationsSchema,
   createAccountSchema,
@@ -35,6 +38,7 @@ import {
   patchNameSchema,
   patchTransactionSchema,
   parseBody,
+  splitLineSchema,
 } from '../validation/schemas.js';
 
 export interface UseCases {
@@ -70,6 +74,27 @@ function categoryJson(c: Category) {
   return { id: c.id, group_id: c.groupId, name: c.name, position: c.position, deleted_at: c.deletedAt };
 }
 
+function splitLineInput(s: z.infer<typeof splitLineSchema>): SplitLineInput {
+  return {
+    categoryId: s.category_id ?? null,
+    transferAccountId: s.transfer_account_id ?? null,
+    payee: s.payee ?? null,
+    amountMins: s.amount_mins,
+  };
+}
+
+function splitJson(s: SplitLine) {
+  return {
+    id: s.id,
+    transaction_id: s.transactionId,
+    position: s.position,
+    category_id: s.categoryId,
+    transfer_account_id: s.transferAccountId,
+    payee: s.payee,
+    amount_mins: s.amountMins,
+  };
+}
+
 function transactionJson(t: Transaction) {
   return {
     id: t.id,
@@ -85,6 +110,9 @@ function transactionJson(t: Transaction) {
     cleared: t.cleared,
     created_at: t.createdAt,
     updated_at: t.updatedAt,
+    // Sous-lignes d'éclat (« Split (multiple categories)… ») : absent si la
+    // transaction n'est pas éclatée.
+    ...(t.splits && t.splits.length > 0 ? { splits: t.splits.map(splitJson) } : {}),
   };
 }
 
@@ -273,6 +301,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
       type: body.type,
       note: body.note ?? null,
       payee: body.payee ?? null,
+      splits: body.splits?.map(splitLineInput),
     });
     return reply.code(201).send({ transaction: transactionJson(t) });
   });
@@ -290,6 +319,7 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     if (body.note !== undefined) patch.note = body.note;
     if (body.payee !== undefined) patch.payee = body.payee;
     if (body.cleared !== undefined) patch.cleared = body.cleared;
+    if (body.splits !== undefined) patch.splits = body.splits.map(splitLineInput);
     return { transaction: transactionJson(useCases.transactions.updateTransaction(id, patch)) };
   });
 

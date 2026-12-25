@@ -121,7 +121,7 @@ frontend/src/
 - **Drapeaux YNAB4** : `accounts.on_budget` (0/1), `transactions.cleared` (0/1 ;
   saisie manuelle = non réglée par défaut, import = réglé selon le fichier).
 
-### 4.2 Schéma SQLite effectif (migrations v1→v7 cumulées)
+### 4.2 Schéma SQLite effectif (migrations v1→v8 cumulées)
 
 ```sql
 CREATE TABLE category_groups (
@@ -171,11 +171,19 @@ CREATE TABLE category_balances (
   id TEXT PRIMARY KEY, category_id TEXT NOT NULL REFERENCES categories(id),
   month TEXT NOT NULL, balance_mins INTEGER NOT NULL, UNIQUE(category_id, month)
 );
+-- v8 : éclat YNAB4 (« Split (multiple categories)… ») — sous-lignes d'une transaction parente
+CREATE TABLE transaction_splits (
+  id TEXT PRIMARY KEY, transaction_id TEXT NOT NULL REFERENCES transactions(id),
+  position INTEGER NOT NULL, category_id TEXT REFERENCES categories(id),
+  transfer_account_id TEXT REFERENCES accounts(id), payee TEXT,
+  amount_mins INTEGER NOT NULL            -- centimes signés, même convention que la parente (FR-02)
+);                                              -- Σ amount_mins == montant de la parente (R1, bloquant)
+CREATE INDEX idx_splits_transaction ON transaction_splits(transaction_id);
 ```
 
 `MIGRATIONS` dans `infrastructure/sqlite/migrations.ts` : [001 initial, 002 payee,
 003 ynab4 flags, 004 imported_transactions, 005 imported_dedup_scope, 006 category_balances,
-007 bank_reconciliation]. **`recurring_rules` (transactions récurrentes) n'est PAS créé** —
+007 bank_reconciliation, 008 transaction_splits]. **`recurring_rules` (transactions récurrentes) n'est PAS créé** —
 planifié U6 (voir §7).
 
 ### 4.3 Historique des migrations (journal)
@@ -195,6 +203,9 @@ planifié U6 (voir §7).
   YNAB4 peut contenir des mois futurs planifiés, ils sont ignorés pour l'affichage).
 - **v7** : `accounts.bank_id` + `transactions.source` (import d'un relevé bancaire LCL
   et réconciliation — voir §9).
+- **v8** : `transaction_splits` + index `idx_splits_transaction` (éclat YNAB4 « Split
+  (multiple categories)… » : sous-lignes Σ == montant de la parente, règles R1–R6 —
+  voir UC-17 et SPEC.md v2.0).
 
 ## 5. Cas d'usage métier
 
@@ -216,6 +227,7 @@ planifié U6 (voir §7).
 | UC-14 | Opérations du registre `/compte/:id` | Édition en place cellule par cellule, brouillon de création, suppression confirmée, bascule cleared, réconciliation | ✅ (SPEC.md C1–C4) |
 | UC-15 | Importer un relevé bancaire LCL | `POST /api/import/bank-lcl` ; appariement auto (montant + date ±3 j + libellé) ; atomique et idempotent ; apparié ⇒ réglé, non apparié ⇒ « à classer » | ✅ |
 | UC-16 | Fusionner manuellement une ligne importée | `POST /api/transactions/merge` ; exactement 1 `manual` + 1 `bank`, même compte ; keep garde l'enveloppe et devient réglé, merge soft-deleté | ✅ |
+| UC-17 | Éclater une transaction (« Split (multiple categories)… ») | `splits` sur POST/PATCH `/api/transactions` ; **R1** Σ sous-lignes == montant parent (bloquant) ; **R2** sous-ligne = compte de transfert XOR bénéficiaire ; **R3** sous-ligne de dépense d'un compte on-budget exige une enveloppe ; **R4** compte de transfert sous-ligne valide ; **R5** l'import YNAB4 ne crée jamais d'éclat ; **R6** pour une parente de type transfert, le compte de transfert des sous-lignes == celui de la parente. Le BudgetView agrège par sous-ligne ; les soldes de comptes utilisent la parente. **Avertissement unifié** : toute dépense d'un compte du budget sans enveloppe (source `bank` comme `manual`) porte le badge « ⚠ à classer » + accent de ligne ; une sous-ligne d'éclat sans enveloppe porte le même signal (badge + message global en pied) | ✅ |
 
 **Règle d'or** : l'« À budgéter » (Ready to Assign) du mois M = `income_this(M) + income_next(M−1)` − Σ alloué(M),
 soit les revenus catégorisés « Income:Available this month » de M plus ceux « Income:Available next month »
@@ -266,7 +278,7 @@ Préfixe `/api`. JSON snake_case. Montants en centimes (`*_mins`). Dates ISO 860
 | `/` | `DashboardView` | Carte « À budgéter » (base YNAB4 `this(M)+next(M−1)`, alerte si négatif), solde de chaque compte (rouge si négatif), sélecteur de mois |
 | `/budget` | `BudgetView` | Grille glissante 13 mois ; par enveloppe : Budgetisé (édition inline, save on blur) / Dépenses / Solde chaîné ; carry-over modal ; groupes repliables ; libellés tronqués en ellipse (`:title` = nom complet) ; bouton « Densité » partagé avec le registre (`pb.density`) |
 | `/comptes` | `AccountsView` | CRUD comptes (renommer, clôturer), groupes, enveloppes ; actions en icônes ; **`bank_id` éditable** (création + click-to-edit) |
-| `/compte/:id` | `RegisterView` | Registre YNAB4 : toolbar recherche + filtre dates, édition en place cellule par cellule, brouillon « + Ajouter une transaction », suppression confirmée, colonne réglée, pied « Solde réglé + Non réglées = Solde travail » + réconciliation ; **import relevé bancaire LCL** (bouton + rapport), badge « à classer », colonne de sélection + « Fusionner » ; bénéficiaire en combobox fuzzy en **saisie libre** (suggestions = bénéficiaires connus, dédup normalisée, tri `fr`) ; densité partagée avec le budget (`pb.density`, migration depuis `pb.register.density`) |
+| `/compte/:id` | `RegisterView` | Registre YNAB4 : toolbar recherche + filtre dates, édition en place cellule par cellule, brouillon « + Ajouter une transaction », suppression confirmée, colonne réglée, pied « Solde réglé + Non réglées = Solde travail » + réconciliation ; **import relevé bancaire LCL** (bouton + rapport), badge « à classer », colonne de sélection + « Fusionner » ; bénéficiaire en combobox fuzzy en **saisie libre** (suggestions = bénéficiaires connus, dédup normalisée, tri `fr`) ; densité partagée avec le budget (`pb.density`, migration depuis `pb.register.density`) ; **éclat YNAB4** : option « Split (multiple categories)… » dans le dropdown enveloppe du brouillon (`SplitEditor.vue`), ligne parente dépliable ▸/▾ avec sous-lignes en lecture + édition en place |
 | `/rapport` | `ReportView` | Dépenses par enveloppe sur période `[from, to]` personnalisée, avec totaux |
 
 ### 7.2 Store Pinia (`stores/budget.ts`)
@@ -311,6 +323,11 @@ mutation recharge transactions + données du mois (soldes sidebar et Budget touj
   `store.error` / `store.info` (classes globales `.alert` d'`App.vue`).
 - Styles : classes globales d'`App.vue` (`.card`, `.modal-backdrop`, `.icon-btn`, `.alert`,
   `.badge`, `.muted`, boutons) + `<style scoped>` par vue ; palette YNAB4 (sidebar `#1a6f8e`).
+  **Exception enregistrée (régression densité 2026-12-25)** : un `<style scoped>` ne joint PAS
+  les éléments rendus par un composant fils ( TransactionRow / DraftRow / SplitEditor n'ont pas
+  l'attribut `data-v` de la vue parente) ; `RegisterView.vue` porte donc un bloc `<style>`
+  non scopé (classes préfixées `table.register` / `.register-*`). Pour toute règle visant des
+  cellules de composant fils, utiliser `:deep()` ou un bloc non scopé.
 - Imports avec extension `.js` (convention TS ESM du dépôt).
 - Toute nouvelle route frontend passe par `router.ts` ; les routes inconnues redirectionnent
   vers `/` (catch-all).
@@ -335,4 +352,7 @@ mutation recharge transactions + données du mois (soldes sidebar et Budget touj
 | 2026-12-19 | v3 données — YNAB4 : drapeaux on_budget/cleared (migration v3) + imported_transactions (v4) ; import du registre CSV avec classement par `.env` ; chrome YNAB4 (sidebar, registre /compte/:id, barre de mois) |
 | 2026-12-22 | v7 données — import d'un relevé bancaire LCL + réconciliation (migration v7 : `accounts.bank_id`, `transactions.source`) : appariement auto montant+date+libellé (±3 j), fusion manuelle (1 `manual` + 1 `bank`), règle « enveloppe ⇒ réglée », import atomique et idempotent, avertissement doux sur `bank_id` ; le format LCL (séparateur `;`, décimale française, UTF-8 BOM) est figé pour l'instant |
 | 2026-12-19 | v2.0 doc — SPEC.md « registre CRUD » implémenté (C1–C4) : édition en place cellule par cellule, brouillon de création, suppression confirmée, toolbar recherche+dates sur `/compte/:id` ; menus « Transactions » et « Saisie » supprimés (routes → `/`) ; README mis à jour ; backend inchangé |
+| 2026-12-25 | v8 données + éclat YNAB4 (migration v8 `transaction_splits`) : workflow « Split (multiple categories)… » du registre YNAB4 — dropdown enveloppe du brouillon propose l'option sentinelle, `SplitEditor.vue` édite les sous-lignes (bénéficiaire XOR compte de transfert, enveloppe par sous-ligne, Σ bloquant R1), le registre déplie la parente ▸/▾, le BudgetView agrège par sous-ligne ; règles R1–R6 (SPEC.md v2.0, UC-17) ; import/export YNAB4 hors périmètre (R5) |
+| 2026-12-25 | Régression densité registre corrigée : le bloc `<style>` de `RegisterView.vue` passe de scopé à non scopé — depuis l'isolation des lignes en composants fils (3335d74), les règles ciblant les `td` du registre (densité, colonnes sticky, survol, badges) étaient mortes côté navigateur ; vérifié au navigateur réel via CDP (Chrome headless) : padding 3px/13.6px en dense ↔ 8px/16px en normal, persistance `pb.density` OK |
+| 2026-12-25 | Avertissement « à classer » unifié : le signal (badge ⚠ + accent de ligne) ne dépend plus de la source (`bank` = `manual`) — toute dépense d'un compte du budget sans enveloppe est signalée ; les sous-lignes d'éclat sans enveloppe (compte du budget) portent le même badge + un message global en pied de ligne (`IconAction name="warn"`) |
 | 2026-12-24 | SPEC.md v1.1 — 4 capacités : bénéficiaire fuzzy en saisie libre (suggestions dédupliquées normalisées, tri `fr`) ; densité partagée registre/budget (`pb.density`, migration silencieuse depuis `pb.register.density`) ; libellés enveloppe/groupe tronqués en ellipse avec `:title` complet ; « À budgéter » (ex-Ready to Assign) sur base YNAB4 `income_this(M)+income_next(M−1)`, revenus non catégorisés exclus (`envelopeIncomeMins` exposé au use case ; `totals.income_mins` inchangé) |

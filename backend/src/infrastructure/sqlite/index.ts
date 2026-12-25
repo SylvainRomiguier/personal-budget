@@ -9,12 +9,14 @@ import { SqliteTransactionRepository } from './repositories/transaction-reposito
 import { SqliteAllocationRepository } from './repositories/allocation-repository.js';
 import { SqliteCategoryBalanceRepository } from './repositories/category-balance-repository.js';
 import { SqliteImportRepository } from './repositories/import-repository.js';
+import { SqliteSplitRepository } from './repositories/split-repository.js';
 import type {
   AccountRepository,
   AllocationRepository,
   CategoryBalanceRepository,
   CategoryRepository,
   ImportRepository,
+  SplitRepository,
   TransactionRepository,
 } from '../../application/ports/out.js';
 
@@ -26,6 +28,7 @@ export interface SqliteStores {
   allocations: AllocationRepository;
   categoryBalances: CategoryBalanceRepository;
   imports: ImportRepository;
+  splits: SplitRepository;
 }
 
 export function createSqliteStores(path: string = ':memory:'): SqliteStores {
@@ -38,5 +41,6 @@ export function createSqliteStores(path: string = ':memory:'): SqliteStores {
     allocations: new SqliteAllocationRepository(db),
     categoryBalances: new SqliteCategoryBalanceRepository(db),
     imports: new SqliteImportRepository(db),
+    splits: new SqliteSplitRepository(db),
   };
 }

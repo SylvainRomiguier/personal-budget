@@ -39,6 +39,14 @@ export const createCategorySchema = z.object({
 
 export const transactionTypeSchema = z.enum(['expense', 'income', 'transfer']);
 
+/** Sous-ligne d'éclat (« Split (multiple categories)… », SPEC.md v2.0 §6.1) : montants en grandeurs positives. */
+export const splitLineSchema = z.object({
+  category_id: z.string().nullish(),
+  transfer_account_id: z.string().nullish(),
+  payee: z.string().nullish(),
+  amount_mins: z.number().int().positive('amount_mins d\'une sous-ligne doit être un entier positif'),
+});
+
 export const createTransactionSchema = z.object({
   account_id: z.string().min(1),
   category_id: z.string().min(1).nullish(),
@@ -48,6 +56,7 @@ export const createTransactionSchema = z.object({
   type: transactionTypeSchema,
   note: z.string().nullish(),
   payee: z.string().nullish(),
+  splits: z.array(splitLineSchema).optional(),
 });
 
 export const patchTransactionSchema = createTransactionSchema.partial().extend({

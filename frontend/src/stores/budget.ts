@@ -129,6 +129,8 @@ export const useBudgetStore = defineStore('budget', () => {
     type: 'expense' | 'income' | 'transfer';
     note?: string | null;
     payee?: string | null;
+    /** Éclat YNAB4 : sous-lignes Σ == montant global (SPEC.md v2.0 §6.1). */
+    splits?: { category_id: string | null; transfer_account_id: string | null; payee: string | null; amount_mins: number }[];
   }): Promise<void> {
     clearMessages();
     await api.createTransaction(input);
