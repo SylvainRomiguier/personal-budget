@@ -2,7 +2,7 @@
  * Service domaine : règles du budget mensuel (pur, testable sans IO).
  * FR-06 (solde compte), FR-17 (vue budget), FR-18 (Ready to Assign).
  */
-import type { Account, Allocation, Category, CategoryGroup, Transaction } from '../entities.js';
+import type { Account, Allocation, Category, CategoryGroup, SplitLine, Transaction } from '../entities.js';
 import type { Mins } from '../value-objects/mins.js';
 import { contributionToBalance } from '../value-objects/mins.js';
 import { MonthPeriod } from '../value-objects/month-period.js';
@@ -66,6 +66,57 @@ function netSpentMins(t: Transaction, c: SpentClassification | null): Mins {
   const counted = t.type === 'income' ? on(t.accountId) : on(t.accountId) || closed(t.accountId);
   if (!counted) return 0;
   return t.type === 'income' ? -Math.abs(t.amountMins) : Math.abs(t.amountMins);
+}
+
+/** Indexe les sous-lignes d'éclats par transaction parente. */
+export function indexSplits(splits: readonly SplitLine[] | null | undefined): Map<string, SplitLine[]> {
+  const byTx = new Map<string, SplitLine[]>();
+  for (const s of splits ?? []) {
+    const lines = byTx.get(s.transactionId);
+    if (lines) lines.push(s);
+    else byTx.set(s.transactionId, [s]);
+  }
+  return byTx;
+}
+
+/**
+ * Lignes utilisées par les agrégations dépendant des catégories : une transaction
+ * éclatée est remplacée par ses sous-lignes (chacune portant compte/date/type de la
+ * parente), les parents non éclatés sont conservés tels quels (SPEC.md v2.0 §6.1).
+ * Les soldes de comptes utilisent toujours la ligne parente (accountBalanceMins) :
+ * un éclat reste une seule ligne au registre (règle B1 inchangée).
+ */
+export function allocationRows(
+  transactions: readonly Transaction[],
+  splitsByTransaction: Map<string, SplitLine[]>,
+): Transaction[] {
+  const rows: Transaction[] = [];
+  for (const t of transactions) {
+    const lines = splitsByTransaction.get(t.id);
+    if (!lines || lines.length === 0) {
+      rows.push(t);
+      continue;
+    }
+    for (const l of lines) {
+      rows.push({
+        id: l.id,
+        accountId: t.accountId,
+        categoryId: l.categoryId,
+        transferAccountId: l.transferAccountId ?? t.transferAccountId,
+        date: t.date,
+        amountMins: l.amountMins,
+        type: t.type,
+        note: null,
+        payee: l.payee,
+        source: t.source,
+        cleared: t.cleared,
+        deletedAt: t.deletedAt,
+        createdAt: t.createdAt,
+        updatedAt: t.updatedAt,
+      });
+    }
+  }
+  return rows;
 }
 
 /** Index absolu d'un mois YYYY-MM (year*12 + month−1), pour chaîner les mois civils. */
@@ -202,6 +253,8 @@ export interface MonthBudgetInput {
    * le solde YNAB4 du dernier mois importé (résets historiques inclus).
    */
   carryOffset?: Map<string, Mins> | null;
+  /** Sous-lignes d'éclats (toutes transactions) — les agrégations par catégorie utilisent les sous-lignes. */
+  splits?: readonly SplitLine[] | null;
 }
 
 /**
@@ -212,13 +265,16 @@ export interface MonthBudgetInput {
  */
 export function buildMonthBudgetView(input: MonthBudgetInput): MonthBudgetView {
   const { period, transactions, allocations, categories, groups } = input;
-  const spent = spentByCategoryMins(transactions, period, input.classification ?? null);
+  // Agrégations par catégorie : les parents éclatés sont remplacés par leurs
+  // sous-lignes (SPEC.md v2.0 §6.1) ; les parents non éclatés restent tels quels.
+  const rows = allocationRows(transactions, indexSplits(input.splits));
+  const spent = spentByCategoryMins(rows, period, input.classification ?? null);
   const allocated = new Map<string, Mins>();
   for (const a of allocations) {
     if (a.month !== period.key) continue;
     allocated.set(a.categoryId, (allocated.get(a.categoryId) ?? 0) + a.allocatedMins);
   }
-  const balance = carryoverBalanceMins(transactions, allocations, period.key, input.classification ?? null);
+  const balance = carryoverBalanceMins(rows, allocations, period.key, input.classification ?? null);
 
   const groupsById = new Map(groups.map((g) => [g.id, g]));
   const byGroup = new Map<string, MonthBudgetCategoryView[]>();
@@ -254,8 +310,8 @@ export function buildMonthBudgetView(input: MonthBudgetInput): MonthBudgetView {
   }
   groupViews.sort((a, b) => a.groupId.localeCompare(b.groupId));
 
-  const incomeMins = monthIncomeMins(transactions, period);
-  const { incomeThisMins, incomeNextMins } = envelopeIncomeMins(transactions, period, categories);
+  const incomeMins = monthIncomeMins(rows, period);
+  const { incomeThisMins, incomeNextMins } = envelopeIncomeMins(rows, period, categories);
   const totalAllocated = allocations
     .filter((a) => a.month === period.key)
     .reduce((sum, a) => sum + a.allocatedMins, 0);
@@ -267,7 +323,7 @@ export function buildMonthBudgetView(input: MonthBudgetInput): MonthBudgetView {
       allocatedMins: totalAllocated,
       readyToAssignMins: readyToAssignMins(incomeMins, totalAllocated),
     },
-    uncategorizedCount: countUncategorized(transactions, input.classification ?? null),
+    uncategorizedCount: countUncategorized(rows, input.classification ?? null),
     incomeThisMins,
     incomeNextMins,
     groups: groupViews,

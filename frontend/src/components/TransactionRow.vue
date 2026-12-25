@@ -6,15 +6,17 @@
  * PROPRIÉTAIRE de la ligne : une frappe ne redessine que cette ligne, pas les
  * ~7 000 autres du registre (le composant parent ne re-rend plus par frappe).
  */
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
 import { formatMins, parseAmountInput } from '../utils/money.js';
 import FuzzyCombobox from './FuzzyCombobox.vue';
 import IconAction from './IconAction.vue';
+import SplitEditor from './SplitEditor.vue';
+import type { SplitLineDraft } from '../utils/splits.js';
 import type { ComboboxOption } from './FuzzyCombobox.vue';
 import type { Transaction, TransactionType } from '../api/types.js';
 
-type EditField = 'date' | 'payee' | 'note' | 'amount' | 'category';
+type EditField = 'date' | 'payee' | 'note' | 'amount' | 'category' | 'split';
 
 const props = defineProps<{
   t: Transaction;
@@ -44,6 +46,16 @@ const editType = ref<TransactionType>('expense');
 const editCategory = ref('');
 const editTransfer = ref('');
 
+// --- éclat (« Split (multiple categories)… », SPEC.md v2.0 §6.2) ---
+/** Sous-lignes dépliées en lecture sous la ligne parente. */
+const expanded = ref(false);
+/** Sous-lignes en cours d'édition en place. */
+const splitLines = ref<SplitLineDraft[]>([]);
+const hasSplits = computed(() => (props.t.splits?.length ?? 0) > 0);
+const splitEditing = computed(() => editingField.value === 'split');
+/** Nombre de colonnes du registre (pied de ligne SplitEditor). */
+const colspan = computed(() => 5 + (props.hasBankRows ? 1 : 0) + (props.showCategory ? 1 : 0) + (props.showNote ? 1 : 0));
+
 function isEditing(field: EditField): boolean {
   return editingField.value === field;
 }
@@ -54,6 +66,16 @@ function amountToInput(mins: number): string {
   const whole = Math.floor(abs / 100);
   const cents = abs % 100;
   return cents === 0 ? String(whole) : `${whole},${String(cents).padStart(2, '0')}`;
+}
+
+function startSplitEdit(): void {
+  splitLines.value = (props.t.splits ?? []).map((line) => ({
+    payee: line.payee ?? '',
+    categoryId: line.category_id ?? '',
+    transferAccountId: line.transfer_account_id ?? '',
+    amountText: amountToInput(line.amount_mins),
+  }));
+  editingField.value = 'split';
 }
 
 function startEdit(field: EditField): void {
@@ -187,10 +209,51 @@ function accountName(id: string | null): string {
   return store.allAccounts.find((a) => a.id === id)?.name ?? '(compte inconnu)';
 }
 
-/** Ligne bancaire à classer : dépense d'origine « bank » sans enveloppe. */
+/**
+ * Ligne à classer : dépense d'un compte DU BUDGET sans enveloppe — signal d'avertissement
+ * identique pour source « bank » et « manual » (un éclat porte ses enveloppes par sous-ligne).
+ */
 function needsCategory(): boolean {
   const t = props.t;
-  return t.source === 'bank' && t.type === 'expense' && !t.category_id;
+  return props.onBudget && t.type === 'expense' && !t.category_id && !hasSplits.value;
+}
+
+/** Sous-lignes en lecture (affichage déplié) : montants signés → texte. */
+const readableLines = computed<SplitLineDraft[]>(() =>
+  (props.t.splits ?? []).map((line) => ({
+    payee: line.payee ?? '',
+    categoryId: line.category_id ?? '',
+    transferAccountId: line.transfer_account_id ?? '',
+    amountText: String(Math.abs(line.amount_mins)),
+  })),
+);
+
+async function commitSplit(): Promise<void> {
+  if (!splitEditing.value) return;
+  const t = props.t;
+  const sum = splitLines.value.reduce((acc, line) => acc + (parseAmountInput(line.amountText) ?? 0), 0);
+  if (sum !== Math.abs(t.amount_mins)) {
+    store.error = `La somme des sous-lignes (${formatMins(sum)}) ne correspond pas au montant global (${formatMins(Math.abs(t.amount_mins))}).`; // R1
+    return;
+  }
+  if (t.type === 'expense' && props.onBudget && splitLines.value.some((line) => !line.categoryId)) {
+    store.error = 'Chaque sous-ligne d\'une dépense d\'un compte du budget exige une enveloppe.'; // R3
+    return;
+  }
+  const splits = splitLines.value.map((line) => ({
+    category_id: line.categoryId || null,
+    // R2/R6 : une sous-ligne de transfert porte le compte de la parente, pas de bénéficiaire.
+    transfer_account_id: t.type === 'transfer' ? t.transfer_account_id : null,
+    payee: t.type === 'transfer' ? null : line.payee.trim() || null,
+    amount_mins: parseAmountInput(line.amountText) ?? 0,
+  }));
+  editingField.value = null;
+  expanded.value = true;
+  try {
+    await store.updateTransaction(t.id, { splits });
+  } catch (e) {
+    setError(e);
+  }
 }
 </script>
 
@@ -228,9 +291,9 @@ function needsCategory(): boolean {
 
     <td
       v-if="showCategory"
-      :class="{ 'cell-editor': isEditing('category'), editable: !isEditing('category') }"
-      :title="isEditing('category') ? undefined : `Modifier le type / l'enveloppe`"
-      @click="!isEditing('category') && startEdit('category')"
+      :class="{ 'cell-editor': isEditing('category'), editable: !isEditing('category') && !hasSplits }"
+      :title="isEditing('category') ? undefined : (hasSplits ? 'Déplier / replier les sous-lignes' : 'Modifier le type / l\'enveloppe')"
+      @click="hasSplits ? (expanded = !expanded) : (!isEditing('category') && startEdit('category'))"
     >
       <template v-if="isEditing('category')">
         <select aria-label="Type" :value="editType" @change="onEditTypeChange(($event.target as HTMLSelectElement).value as TransactionType)">
@@ -261,12 +324,16 @@ function needsCategory(): boolean {
       </template>
       <template v-else>
         <span :class="{ 'transfer-cell': t.type === 'transfer' }" class="cell-body">
-          <template v-if="t.type === 'transfer'">
+          <template v-if="hasSplits">
+            Split (multiple categories)… ({{ t.splits?.length }})
+            <button type="button" class="linklike" :aria-label="expanded ? 'Replier les sous-lignes' : 'Déplier les sous-lignes'" @click.stop="expanded = !expanded">{{ expanded ? '▾' : '▸' }}</button>
+          </template>
+          <template v-else-if="t.type === 'transfer'">
             {{ t.account_id === accountId ? '→' : '←' }} {{ accountName(counterpartyId()) }}
           </template>
           <template v-else-if="t.type === 'income'">{{ categoryName() || '—' }}</template>
           <template v-else>
-            <span v-if="needsCategory()" class="badge-warn" title="À classer : aucune enveloppe assignée">à classer</span>
+            <span v-if="needsCategory()" class="badge-warn" title="À classer : une dépense d'un compte du budget exige une enveloppe"><IconAction name="warn" :size="12" /> à classer</span>
             {{ categoryName() }}
           </template>
         </span>
@@ -291,9 +358,49 @@ function needsCategory(): boolean {
     </td>
 
     <td class="actions-col">
+      <button v-if="hasSplits" type="button" class="icon-btn" aria-label="Modifier l'éclat" title="Modifier l'éclat (sous-lignes)" @click="startSplitEdit">
+        <IconAction name="edit" />
+      </button>
       <button type="button" class="icon-btn" :aria-label="`Supprimer la transaction ${t.date}`" title="Supprimer la transaction" @click="emit('delete', t)">
         <IconAction name="trash" />
       </button>
     </td>
   </tr>
+  <!-- Éclat déplié en lecture (SPEC.md v2.0 §6.2) : sous-lignes indentées. -->
+  <SplitEditor
+    v-if="expanded && !splitEditing"
+    :type="t.type"
+    :parent-account-id="accountId"
+    :parent-transfer-account-id="t.transfer_account_id ?? ''"
+    :lines="readableLines"
+    :payee-options="payeeOptions"
+    :envelope-options="envelopeOptions"
+    :require-envelopes="props.onBudget && t.type === 'expense'"
+    :editable="false"
+    :has-bank-rows="hasBankRows"
+    :show-category="showCategory"
+    :show-note="showNote"
+    :colspan="colspan"
+    :global-mins="Math.abs(t.amount_mins)"
+  />
+  <!-- Édition en place d'un éclat : mêmes sous-lignes, en inputs. -->
+  <SplitEditor
+    v-if="splitEditing"
+    :type="t.type"
+    :parent-account-id="accountId"
+    :parent-transfer-account-id="t.transfer_account_id ?? ''"
+    :lines="splitLines"
+    :payee-options="payeeOptions"
+    :envelope-options="envelopeOptions"
+    :require-envelopes="props.onBudget && t.type === 'expense'"
+    editable
+    :has-bank-rows="hasBankRows"
+    :show-category="showCategory"
+    :show-note="showNote"
+    :colspan="colspan"
+    :global-mins="Math.abs(t.amount_mins)"
+    @update:lines="splitLines = $event"
+    @save="commitSplit"
+    @cancel="editingField = null"
+  />
 </template>

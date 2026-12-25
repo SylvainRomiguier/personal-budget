@@ -214,7 +214,7 @@ function setError(e: unknown): void {
 const draft = ref<Draft | null>(null);
 
 function startDraft(): void {
-  draft.value = { type: 'expense', date: currentDateKey(), amountText: '', categoryId: '', transferAccountId: '', payee: '', note: '' };
+  draft.value = { type: 'expense', date: currentDateKey(), amountText: '', categoryId: '', transferAccountId: '', payee: '', note: '', splits: [] };
 }
 
 // --- suppression avec confirmation (AC-3.5) ---
@@ -500,7 +500,12 @@ onMounted(() => {
   <div v-else class="card">Compte introuvable.</div>
 </template>
 
-<style scoped>
+<style>
+/* NON scopé volontairement : la moitié des cellules du registre est rendue par des
+   composants fils (TransactionRow / DraftRow / SplitEditor) qui ne portent PAS le
+   attribut data-v de cette vue ; un <style scoped> ne les atteindrait pas (régression
+   densité constatée après l'isolation des lignes, commit 3335d74). Les classes sont
+   préfixées (table.register, .register-*, .cols-*, .badge-warn…) sans collision. */
 /* SPEC C1/C2 : la vue remplit le canvas ; la grille défile en interne (en-tête sticky). */
 .register-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; }
 .register-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; margin-bottom: 0; }

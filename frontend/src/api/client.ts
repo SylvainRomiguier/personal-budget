@@ -93,6 +93,8 @@ export const api = {
     type: 'expense' | 'income' | 'transfer';
     note?: string | null;
     payee?: string | null;
+    /** Éclat (« Split (multiple categories)… ») : montants en grandeurs positives. */
+    splits?: Array<{ category_id?: string | null; transfer_account_id?: string | null; payee?: string | null; amount_mins: number }>;
   }) => request<{ transaction: Transaction }>('/api/transactions', { method: 'POST', body: JSON.stringify(input) }),
   patchTransaction: (id: string, patch: Record<string, unknown>) =>
     request<{ transaction: Transaction }>(`/api/transactions/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),

@@ -16,7 +16,7 @@ import type { UseCases } from './presentation/http/routes.js';
 export function createUseCases(stores: SqliteStores, opts: { nowMonth?: () => string } = {}): UseCases {
   // Atomicité multi-repositories (SPEC §8) : enveloppe better-sqlite3 sans fuiter dans application.
   const runInTransaction = <T,>(fn: () => T): T => stores.db.transaction(fn)();
-  const transactions = new TransactionUseCasesImpl(stores.transactions, stores.categories, stores.accounts, runInTransaction);
+  const transactions = new TransactionUseCasesImpl(stores.transactions, stores.categories, stores.accounts, stores.splits, runInTransaction);
   return {
     accounts: new AccountUseCasesImpl(stores.accounts),
     groups: new GroupUseCasesImpl(stores.categories),
@@ -24,7 +24,7 @@ export function createUseCases(stores: SqliteStores, opts: { nowMonth?: () => st
     transactions,
     imports: new Ynab4ImportServiceImpl(stores.accounts, stores.categories, stores.imports, transactions, stores.allocations, stores.categoryBalances),
     bankImports: new BankImportUseCasesImpl(stores.accounts, transactions, runInTransaction),
-    budget: new BudgetUseCasesImpl(stores.transactions, stores.categories, stores.allocations, stores.accounts, stores.categoryBalances, opts.nowMonth),
+    budget: new BudgetUseCasesImpl(stores.transactions, stores.categories, stores.allocations, stores.accounts, stores.categoryBalances, stores.splits, opts.nowMonth),
     reports: new ReportUseCasesImpl(stores.accounts, stores.transactions, opts.nowMonth),
   };
 }

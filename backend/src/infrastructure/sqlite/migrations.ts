@@ -138,4 +138,24 @@ ALTER TABLE accounts ADD COLUMN bank_id TEXT;
 ALTER TABLE transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','bank'));
 `;
 
-export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE, MIGRATIONS_006_CATEGORY_BALANCES, MIGRATIONS_007_BANK_RECONCILIATION];
+/**
+ * v8 : éclats de transaction (« Split (multiple categories)… », SPEC.md v2.0).
+ * Une transaction parente conserve son identité de registre (compte, date, type, montant
+ * signé total) ; chaque sous-ligne porte (compte de transfert OU bénéficiaire) + enveloppe
+ * + montant signé. Σ sous-lignes == parent (règle R1, bloquante côté use case).
+ */
+export const MIGRATIONS_008_TRANSACTION_SPLITS = `
+CREATE TABLE transaction_splits (
+  id                  TEXT PRIMARY KEY,
+  transaction_id      TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  position            INTEGER NOT NULL,
+  category_id         TEXT REFERENCES categories(id),
+  transfer_account_id TEXT REFERENCES accounts(id),
+  payee               TEXT,
+  amount_mins         INTEGER NOT NULL
+);
+
+CREATE INDEX idx_splits_transaction ON transaction_splits(transaction_id);
+`;
+
+export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE, MIGRATIONS_006_CATEGORY_BALANCES, MIGRATIONS_007_BANK_RECONCILIATION, MIGRATIONS_008_TRANSACTION_SPLITS];

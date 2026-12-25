@@ -48,6 +48,28 @@ export interface Transaction {
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Sous-lignes d'un éclat, chargées par les cas d'usage (absentes sinon) ; la
+   * persistance vit dans `transaction_splits` (migration v8). Invariant : si des
+   * sous-lignes existent, `categoryId` de la parente est NULL — les agrégations
+   * budget utilisent les sous-lignes (SPEC.md v2.0 §6.1).
+   */
+  splits?: SplitLine[];
+}
+
+/**
+ * Sous-ligne d'un éclat (« Split (multiple categories)… », SPEC.md v2.0 §6.1).
+ * (compte de transfert OU bénéficiaire) + enveloppe + montant signé (même convention
+ * que la parente, FR-02). Σ des `amountMins` == `amountMins` de la parente (R1).
+ */
+export interface SplitLine {
+  id: string;
+  transactionId: string;
+  position: number;
+  categoryId: string | null;
+  transferAccountId: string | null;
+  payee: string | null;
+  amountMins: Mins; // signé selon FR-02
 }
 
 export interface Allocation {
