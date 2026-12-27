@@ -18,7 +18,8 @@ export type TransactionType = 'expense' | 'income' | 'transfer';
  * 'manual' (saisie utilisateur, défaut) ou 'bank' (créée par l'import d'un relevé).
  * Pilote le badge « à catégoriser », la règle « enveloppe ⇒ réglée » et l'éligibilité à la fusion.
  */
-export type TransactionSource = 'manual' | 'bank';
+/** 'reconciliation' : transaction d'ajustement créée par « Réconcilier le compte » (SPEC.md v3.0). */
+export type TransactionSource = 'manual' | 'bank' | 'reconciliation';
 
 export function isMins(value: unknown): value is Mins {
   return typeof value === 'number' && Number.isInteger(value);

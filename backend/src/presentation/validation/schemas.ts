@@ -69,6 +69,12 @@ export const importBankLclSchema = z.object({
   text: z.string().min(1, 'Champ « text » requis (contenu du relevé bancaire)'),
 });
 
+/** Corps de POST /api/accounts/:id/reconcile (SPEC.md v3.0 §6.1). */
+export const reconcileSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide (YYYY-MM-DD attendu)'),
+  balance_mins: z.number().int('balance_mins doit être un entier signé'),
+});
+
 /** Corps de POST /api/transactions/merge : { keep_id, merge_id } (fusion manuelle). */
 export const mergeTransactionsSchema = z.object({
   keep_id: z.string().trim().min(1, 'keep_id est requis'),

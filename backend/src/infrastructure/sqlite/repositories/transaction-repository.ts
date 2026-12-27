@@ -18,6 +18,7 @@ interface TransactionRow {
   payee: string | null;
   source: TransactionSource;
   cleared: number;
+  reconciled: number;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -36,6 +37,7 @@ function toTransaction(row: TransactionRow): Transaction {
     payee: row.payee,
     source: row.source,
     cleared: row.cleared === 1,
+    reconciled: row.reconciled === 1,
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -56,12 +58,12 @@ export class SqliteTransactionRepository implements TransactionRepository {
   insert(t: Transaction): void {
     this.db
       .prepare(
-        `INSERT INTO transactions (id, account_id, category_id, transfer_account_id, date, amount_mins, type, note, payee, source, cleared, deleted_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO transactions (id, account_id, category_id, transfer_account_id, date, amount_mins, type, note, payee, source, cleared, reconciled, deleted_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         t.id, t.accountId, t.categoryId, t.transferAccountId, t.date,
-        t.amountMins, t.type, t.note, t.payee, t.source, t.cleared ? 1 : 0, t.deletedAt, t.createdAt, t.updatedAt,
+        t.amountMins, t.type, t.note, t.payee, t.source, t.cleared ? 1 : 0, t.reconciled ? 1 : 0, t.deletedAt, t.createdAt, t.updatedAt,
       );
   }
 
@@ -77,6 +79,7 @@ export class SqliteTransactionRepository implements TransactionRepository {
       payee: patch.payee,
       source: patch.source,
       cleared: patch.cleared === undefined ? undefined : Number(patch.cleared),
+      reconciled: patch.reconciled === undefined ? undefined : Number(patch.reconciled),
       deleted_at: patch.deletedAt,
       updated_at: patch.updatedAt,
     };

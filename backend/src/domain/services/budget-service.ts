@@ -110,6 +110,7 @@ export function allocationRows(
         payee: l.payee,
         source: t.source,
         cleared: t.cleared,
+        reconciled: t.reconciled,
         deletedAt: t.deletedAt,
         createdAt: t.createdAt,
         updatedAt: t.updatedAt,

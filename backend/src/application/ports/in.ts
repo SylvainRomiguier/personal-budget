@@ -71,6 +71,18 @@ export interface CreateTransactionInput {
 
 export type UpdateTransactionInput = Partial<CreateTransactionInput>;
 
+/** Corps de POST /api/accounts/:id/reconcile (SPEC.md v3.0 §6.1). */
+export interface ReconcileAccountInput {
+  date: string; // YYYY-MM-DD — date de rapprochement (sert à l'ajustement, R5)
+  balanceMins: Mins; // solde déclaré par l'utilisateur (signé, FR-02)
+}
+
+/** Résultat d'une réconciliation : ajustement créé (null si solde conforme) + écart. */
+export interface ReconcileResult {
+  adjustment: Transaction | null;
+  differenceMins: Mins;
+}
+
 export interface TransactionUseCases {
   createTransaction(input: CreateTransactionInput): Transaction;
   updateTransaction(id: string, patch: UpdateTransactionInput): Transaction;
@@ -78,6 +90,8 @@ export interface TransactionUseCases {
   listTransactions(filter: TransactionFilter): Transaction[];
   /** Fusion manuelle (SPEC §6.7) : keep (manual) garde son enveloppe, merge (bank) est soft-deleté. */
   mergeTransactions(keepId: string, mergeId: string): Transaction;
+  /** Réconciliation d'un compte (SPEC.md v3.0) : ajustement si écart, cadenas sur les réglées. */
+  reconcileAccount(accountId: string, input: ReconcileAccountInput): ReconcileResult;
 }
 
 export interface ImportSummary {
