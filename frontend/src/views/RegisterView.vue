@@ -574,8 +574,8 @@ onMounted(() => {
 table.register { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 table.register th, table.register td { border-bottom: 1px solid var(--border); }
 table.register thead th { position: sticky; top: 0; z-index: 3; background: var(--card); }
-table.register th.cleared-col, table.register td.cleared-col { position: sticky; left: 0; z-index: 2; background: var(--card); width: 34px; text-align: center; }
-table.register th.date-col, table.register td.date-col { position: sticky; left: 34px; z-index: 2; background: var(--card); width: 108px; }
+table.register th.cleared-col, table.register td.cleared-col { position: sticky; left: 0; z-index: 2; background: var(--card); width: 50px; text-align: center; white-space: nowrap; }
+table.register th.date-col, table.register td.date-col { position: sticky; left: 50px; z-index: 2; background: var(--card); width: 108px; }
 table.register thead th.cleared-col, table.register thead th.date-col { z-index: 4; }
 table.register tr.draft-row td { background: var(--draft-bg); }
 table.register td.nowrap { white-space: nowrap; }
