@@ -269,6 +269,8 @@ async function commitSplit(): Promise<void> {
         :aria-label="`Marquer ${t.date} ${t.payee ?? ''} comme réglée`"
         @change="toggleCleared"
       />
+      <!-- SPEC.md v3.0 : « cadenas » indicatif posé par la réconciliation (ne bloque rien). -->
+      <span v-if="t.reconciled" title="Réconciliée" class="reconciled-lock"><IconAction name="lock" :size="12" /></span>
     </td>
     <!-- AC-3.3 : édition en place cellule par cellule -->
     <td v-if="isEditing('date')" class="date-col nowrap">

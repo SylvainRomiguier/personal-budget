@@ -102,6 +102,10 @@ export const api = {
   mergeTransactions: (keepId: string, mergeId: string) =>
     request<{ transaction: Transaction }>('/api/transactions/merge', { method: 'POST', body: JSON.stringify({ keep_id: keepId, merge_id: mergeId }) }),
 
+  // Réconciliation d'un compte (SPEC.md v3.0) : { date, balance_mins } → { adjustment, difference_mins }
+  reconcileAccount: (id: string, input: { date: string; balance_mins: number }) =>
+    request<{ adjustment: Transaction | null; difference_mins: number }>(`/api/accounts/${id}/reconcile`, { method: 'POST', body: JSON.stringify(input) }),
+
   // Import relevé bancaire LCL (SPEC §8)
   importBankLcl: (accountId: string, text: string) =>
     request<BankImportReport>('/api/import/bank-lcl', { method: 'POST', body: JSON.stringify({ account_id: accountId, text }) }),

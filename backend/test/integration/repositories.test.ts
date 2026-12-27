@@ -104,6 +104,7 @@ describe('SqliteTransactionRepository — filtres (FR-13)', () => {
     payee: null as string | null,
     source: 'manual' as const,
     cleared: true,
+    reconciled: false,
     deletedAt: null as string | null, createdAt: '2026-03-10T00:00:00.000Z', updatedAt: '2026-03-10T00:00:00.000Z',
   };
 

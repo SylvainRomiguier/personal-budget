@@ -159,6 +159,17 @@ export const useBudgetStore = defineStore('budget', () => {
     await Promise.all([loadTransactions({}), loadMonthData()]);
   }
 
+  /**
+   * Réconciliation d'un compte (SPEC.md v3.0) : retourne l'ajustement créé (null si
+   * solde conforme) + l'écart ; le message post-réconciliation est composé par la vue.
+   */
+  async function reconcileAccount(id: string, input: { date: string; balance_mins: number }): Promise<{ adjustment: Transaction | null; difference_mins: number }> {
+    clearMessages();
+    const result = await api.reconcileAccount(id, input);
+    await Promise.all([loadTransactions({}), loadMonthData()]);
+    return result;
+  }
+
   async function importBankFile(accountId: string, text: string): Promise<BankImportReport> {
     clearMessages();
     const report = await api.importBankLcl(accountId, text);
@@ -237,7 +248,7 @@ export const useBudgetStore = defineStore('budget', () => {
     accounts, allAccounts, groups, categories, transactions, month, budget, readyToAssign, error, info, bankReport, netWorth, denseMode,
     openAccounts, activeCategories,
     init, setMonth, loadMonthData, loadTransactions, loadNetWorth,
-    addTransaction, updateTransaction, removeTransaction, mergeTransactions, importBankFile,
+    addTransaction, updateTransaction, removeTransaction, mergeTransactions, reconcileAccount, importBankFile,
     createAccount, updateAccount, closeAccount,
     createGroup, renameGroup, deleteGroup,
     createCategory, renameCategory, deleteCategory,

@@ -9,7 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useBudgetStore } from '../stores/budget.js';
 import { accountBalanceMins } from '../utils/balance.js';
-import { formatMins } from '../utils/money.js';
+import { formatMins, parseAmountInput } from '../utils/money.js';
 import { currentDateKey, currentMonthKey, shiftMonth } from '../utils/dates.js';
 import { normalize } from '../utils/fuzzy.js';
 import AppModal from '../components/AppModal.vue';
@@ -231,17 +231,46 @@ async function doDelete(): Promise<void> {
   }
 }
 
-// --- réconciliation : marque toutes les transactions non réglées comme réglées ---
+// --- réconciliation d'un compte (SPEC.md v3.0) : modale façon YNAB ---
+// Deux chemins : saisir un solde cible (ajustement si écart) ou utiliser le solde réglé
+// existant (« Utilisez ce montant »). Les non réglées ne sont jamais touchées côté backend.
 const reconcileOpen = ref(false);
+const reconcileDate = ref(currentDateKey());
+const reconcileText = ref('');
+
+/** Texte de saisie monétaire d'un solde en centimes (signé, virgule décimale, sans séparateur de milliers). */
+function minsToInputText(m: number): string {
+  const sign = m < 0 ? '-' : '';
+  const abs = Math.abs(m);
+  return `${sign}${Math.floor(abs / 100)},${String(abs % 100).padStart(2, '0')}`;
+}
+
+const reconcileValid = computed(() => parseAmountInput(reconcileText.value) !== null);
+
+function openReconcile(): void {
+  reconcileDate.value = currentDateKey();
+  reconcileText.value = '';
+  reconcileOpen.value = true;
+}
+
 async function confirmReconcile(): Promise<void> {
-  const uncleared = accountRows.value.filter((t) => !t.cleared);
-  for (const t of uncleared) {
-    await store.updateTransaction(t.id, { cleared: true });
-  }
-  store.info = uncleared.length
-    ? `${uncleared.length} transaction(s) marquée(s) réglée(s)`
-    : 'Aucune transaction non réglée';
+  const balance = parseAmountInput(reconcileText.value);
+  if (balance === null) return;
   reconcileOpen.value = false;
+  try {
+    const result = await store.reconcileAccount(accountId.value, { date: reconcileDate.value, balance_mins: balance });
+    let msg = result.adjustment
+      ? `Compte réconcilié au ${reconcileDate.value} — ajustement créé (${formatMins(Math.abs(result.difference_mins))} en ${result.adjustment.type === 'income' ? 'revenu' : 'dépense'})`
+      : `Compte réconcilié au ${reconcileDate.value} — aucun ajustement, solde déjà conforme`;
+    // R7 : une dépense d'ajustement sur un compte du budget doit être affectée à une enveloppe.
+    const acc = account.value;
+    if (result.adjustment && result.adjustment.type === 'expense' && acc?.on_budget && !result.adjustment.category_id) {
+      msg += ' Affectez l\'ajustement à une enveloppe (badge « à classer »).';
+    }
+    store.info = msg;
+  } catch (e) {
+    setError(e);
+  }
 }
 
 // --- Import relevé bancaire LCL + fusion manuelle (SPEC §8) ---
@@ -442,7 +471,7 @@ onMounted(() => {
         Fusionner{{ mergeSel.length > 0 ? ` (${mergeSel.length})` : '' }}
       </button>
       <div class="reconcile-footer">
-        <button class="secondary" @click="reconcileOpen = true">Réconcilier le compte</button>
+        <button class="secondary" @click="openReconcile">Réconcilier le compte</button>
         <div class="footer-figures">
           <span class="fig"><span class="lbl">Solde réglé</span> <strong>{{ formatMins(clearedBalance) }}</strong></span>
           <span class="op">+</span>
@@ -465,14 +494,29 @@ onMounted(() => {
       </div>
     </AppModal>
 
-    <AppModal v-if="reconcileOpen" :title="`Réconcilier « ${account.name} » ?`" @close="reconcileOpen = false">
-      <p>
-        Marquer toutes les transactions non réglées ({{ formatMins(unclearedSum) }}) comme réglées.
-        Solde réglé après : {{ formatMins(clearedBalance + unclearedSum) }}.
+    <AppModal v-if="reconcileOpen" :title="`Réconcilier « ${account.name} »`" @close="reconcileOpen = false">
+      <p class="muted">
+        Saisissez le solde de votre compte tel qu'affiché sur le site de votre banque ou votre relevé papier.
+      </p>
+      <p class="reconcile-field">
+        <label>
+          À quelle date souhaitez-vous réconcilier ?
+          <input type="date" v-model="reconcileDate" />
+        </label>
+      </p>
+      <p class="reconcile-field">
+        <label>
+          Quel est le solde de votre compte à cette date ?
+          <input type="text" inputmode="decimal" v-model="reconcileText" placeholder="ex. -83657,38" />
+        </label>
+      </p>
+      <p class="muted">
+        Votre solde réglé est de {{ formatMins(clearedBalance) }}.
+        <button type="button" class="link-btn" @click="reconcileText = minsToInputText(clearedBalance)">Utilisez ce montant.</button>
       </p>
       <div class="modal-actions">
         <button class="secondary" @click="reconcileOpen = false">Annuler</button>
-        <button @click="confirmReconcile">Réconcilier</button>
+        <button :disabled="!reconcileValid" @click="confirmReconcile">Commencer la réconciliation</button>
       </div>
     </AppModal>
 
@@ -571,6 +615,14 @@ table.register tr.needs-category td.cleared-col { box-shadow: inset 3px 0 0 var(
   font-size: 0.72rem; font-weight: 600; white-space: nowrap; vertical-align: middle;
 }
 .merge-btn { border-radius: 999px; padding: 6px 14px; font-size: 0.85rem; }
+.reconcile-field { margin: 0 0 8px; }
+.reconcile-field label { display: flex; flex-direction: column; gap: 4px; }
+.reconcile-field input { max-width: 220px; }
+.link-btn {
+  background: none; border: none; padding: 0; font: inherit; color: inherit;
+  text-decoration: underline; cursor: pointer;
+}
+.reconciled-lock { display: inline-flex; vertical-align: middle; color: var(--ok-accent, #15803d); margin-left: 4px; }
 .import-report p { margin: 0 0 8px; }
 .warn-text { color: var(--warn-text, #b45309); font-weight: 600; }
 </style>

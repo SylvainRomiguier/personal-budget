@@ -1,7 +1,7 @@
 # Spécifications — Personal Budget
 
-> Version : 2.0
-> Date : 2026-12-19
+> Version : 2.1
+> Date : 2026-12-26
 > Auteur : Sylvain + assistant Pi
 > Statut : v1.0 validée puis implémentée ; **v2.0 aligne le document sur l'état réellement
 > implémenté** de l'application (routeurs, schéma, écrans, imports) pour servir de référence
@@ -121,7 +121,7 @@ frontend/src/
 - **Drapeaux YNAB4** : `accounts.on_budget` (0/1), `transactions.cleared` (0/1 ;
   saisie manuelle = non réglée par défaut, import = réglé selon le fichier).
 
-### 4.2 Schéma SQLite effectif (migrations v1→v8 cumulées)
+### 4.2 Schéma SQLite effectif (migrations v1→v9 cumulées)
 
 ```sql
 CREATE TABLE category_groups (
@@ -151,7 +151,8 @@ CREATE TABLE transactions (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   payee TEXT,                                         -- v2 (CR-2 FR-10)
   cleared INTEGER NOT NULL DEFAULT 0,                 -- v3
-  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','bank'))  -- v7
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','bank','reconciliation')),  -- v7, étendue v9
+  reconciled INTEGER NOT NULL DEFAULT 0               -- v9 (cadenas de réconciliation, indicatif)
 );
 CREATE INDEX idx_transactions_date ON transactions(date);
 CREATE INDEX idx_transactions_account ON transactions(account_id);
@@ -183,7 +184,7 @@ CREATE INDEX idx_splits_transaction ON transaction_splits(transaction_id);
 
 `MIGRATIONS` dans `infrastructure/sqlite/migrations.ts` : [001 initial, 002 payee,
 003 ynab4 flags, 004 imported_transactions, 005 imported_dedup_scope, 006 category_balances,
-007 bank_reconciliation, 008 transaction_splits]. **`recurring_rules` (transactions récurrentes) n'est PAS créé** —
+007 bank_reconciliation, 008 transaction_splits, 009 account_reconciliation]. **`recurring_rules` (transactions récurrentes) n'est PAS créé** —
 planifié U6 (voir §7).
 
 ### 4.3 Historique des migrations (journal)
@@ -206,6 +207,11 @@ planifié U6 (voir §7).
 - **v8** : `transaction_splits` + index `idx_splits_transaction` (éclat YNAB4 « Split
   (multiple categories)… » : sous-lignes Σ == montant de la parente, règles R1–R6 —
   voir UC-17 et SPEC.md v2.0).
+- **v9** : réconciliation d'un compte (SPEC.md v3.0) — `transactions.reconciled` (cadenas
+  persisté, indicatif uniquement) + CHECK `source` étendu à `'reconciliation'`. SQLite ne
+  permettant pas de modifier un CHECK, la table `transactions` est reconstruite
+  (même pattern que v5) : copie vers `transactions_v9`, tables enfants détachées puis
+  recréées, `RENAME` en place.
 
 ## 5. Cas d'usage métier
 
@@ -263,6 +269,7 @@ Préfixe `/api`. JSON snake_case. Montants en centimes (`*_mins`). Dates ISO 860
 | POST | `/api/import/ynab4/register` | UC-13 (corps `{ "text": <CSV tabulé> }`, limite 64 Mo) |
 | POST | `/api/import/bank-lcl` | UC-15 (corps `{ "account_id", "text": <CSV LCL> }` ; appariement montant+date+libellé, atomique et idempotent) |
 | POST | `/api/transactions/merge` | UC-16 (corps `{ "keep_id", "merge_id" }` ; exactement 1 `manual` + 1 `bank`, même compte) |
+| POST | `/api/accounts/:id/reconcile` | Réconciliation (SPEC.md v3.0) : corps `{ "date", "balance_mins" }` → `{ "adjustment": transaction \| null, "difference_mins" }` ; ajustement si écart, cadenas sur les réglées |
 
 **Conventions d'erreur** : `{"error": {"code": "...", "message": "..."}}` ;
 400 `validation` (InvalidInputError / parsing), 404 `not_found`,
@@ -354,5 +361,6 @@ mutation recharge transactions + données du mois (soldes sidebar et Budget touj
 | 2026-12-19 | v2.0 doc — SPEC.md « registre CRUD » implémenté (C1–C4) : édition en place cellule par cellule, brouillon de création, suppression confirmée, toolbar recherche+dates sur `/compte/:id` ; menus « Transactions » et « Saisie » supprimés (routes → `/`) ; README mis à jour ; backend inchangé |
 | 2026-12-25 | v8 données + éclat YNAB4 (migration v8 `transaction_splits`) : workflow « Split (multiple categories)… » du registre YNAB4 — dropdown enveloppe du brouillon propose l'option sentinelle, `SplitEditor.vue` édite les sous-lignes (bénéficiaire XOR compte de transfert, enveloppe par sous-ligne, Σ bloquant R1), le registre déplie la parente ▸/▾, le BudgetView agrège par sous-ligne ; règles R1–R6 (SPEC.md v2.0, UC-17) ; import/export YNAB4 hors périmètre (R5) |
 | 2026-12-25 | Régression densité registre corrigée : le bloc `<style>` de `RegisterView.vue` passe de scopé à non scopé — depuis l'isolation des lignes en composants fils (3335d74), les règles ciblant les `td` du registre (densité, colonnes sticky, survol, badges) étaient mortes côté navigateur ; vérifié au navigateur réel via CDP (Chrome headless) : padding 3px/13.6px en dense ↔ 8px/16px en normal, persistance `pb.density` OK |
+| 2026-12-26 | v9 données — réconciliation d'un compte façon YNAB (SPEC.md v3.0) : modale registre (date + solde cible + « utilisez ce montant »), transaction d'ajustement (`source='reconciliation'`, dépense/revenu selon le signe de l'écart, FR-02) créée uniquement si le solde saisi diffère du solde réglé (opening + Σ réglées, B1) ; cadenas `reconciled` persisté, indicatif (ne bloque rien) ; les non réglées restent telles quelles ; enveloppe du revenu optionnelle (FR-11 inchangée), celle de la dépense d'ajustement exigée par FR-10 mais création non bloquée (badge « à classer » + alerte UI) ; migration v9 par reconstruction de la table `transactions` |
 | 2026-12-25 | Avertissement « à classer » unifié : le signal (badge ⚠ + accent de ligne) ne dépend plus de la source (`bank` = `manual`) — toute dépense d'un compte du budget sans enveloppe est signalée ; les sous-lignes d'éclat sans enveloppe (compte du budget) portent le même badge + un message global en pied de ligne (`IconAction name="warn"`) |
 | 2026-12-24 | SPEC.md v1.1 — 4 capacités : bénéficiaire fuzzy en saisie libre (suggestions dédupliquées normalisées, tri `fr`) ; densité partagée registre/budget (`pb.density`, migration silencieuse depuis `pb.register.density`) ; libellés enveloppe/groupe tronqués en ellipse avec `:title` complet ; « À budgéter » (ex-Ready to Assign) sur base YNAB4 `income_this(M)+income_next(M−1)`, revenus non catégorisés exclus (`envelopeIncomeMins` exposé au use case ; `totals.income_mins` inchangé) |

@@ -45,6 +45,11 @@ export interface Transaction {
   source: TransactionSource;
   /** YNAB4 : transaction réglée (1) ou non (0). Le pied de page du registre dérive de ce drapeau. */
   cleared: boolean;
+  /**
+   * SPEC.md v3.0 : drapeau « cadenas » persisté — posé par la réconciliation sur les
+   * transactions réglées. Indicatif uniquement : ne bloque aucune opération.
+   */
+  reconciled: boolean;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;

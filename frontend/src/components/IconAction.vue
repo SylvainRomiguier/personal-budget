@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Icônes inline (CR-2 FR-12) — trait currentColor, aucune dépendance. */
-type IconName = 'edit' | 'trash' | 'carry' | 'wallet' | 'chart' | 'target' | 'grid' | 'plus' | 'archive' | 'check' | 'sort' | 'chevron' | 'sun' | 'moon' | 'warn';
+type IconName = 'edit' | 'trash' | 'carry' | 'wallet' | 'chart' | 'target' | 'grid' | 'plus' | 'archive' | 'check' | 'sort' | 'chevron' | 'sun' | 'moon' | 'warn' | 'lock';
 const props = withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 
 const PATHS: Record<IconName, string[]> = {
@@ -30,6 +30,8 @@ const PATHS: Record<IconName, string[]> = {
   moon: ['M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z'],
   // Avertissement « à classer » (dépense sans enveloppe sur compte du budget) : triangle + point d'exclamation.
   warn: ['M12 3 22 20H2z', 'M12 10v4', 'M12 17h.01'],
+  // Cadenas « réconciliée » (SPEC.md v3.0) : anse + corps.
+  lock: ['M6 11V7a6 6 0 0 1 12 0v4', 'M5 11h14v10H5z'],
 };
 </script>
 

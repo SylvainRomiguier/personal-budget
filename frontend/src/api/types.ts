@@ -1,8 +1,8 @@
 /** Types miroir de l'API (JSON snake_case, montants en centimes entiers). */
 
 export type TransactionType = 'expense' | 'income' | 'transfer';
-/** Origine d'une transaction : saisie manuelle ou import d'un relevé bancaire. */
-export type TransactionSource = 'manual' | 'bank';
+/** Origine d'une transaction : saisie manuelle, import d'un relevé bancaire, ou ajustement de réconciliation (SPEC.md v3.0). */
+export type TransactionSource = 'manual' | 'bank' | 'reconciliation';
 
 export interface Account {
   id: string;
@@ -55,6 +55,8 @@ export interface Transaction {
   payee: string | null;
   /** YNAB4 : transaction réglée ou non (pied de page du registre). */
   cleared: boolean;
+  /** SPEC.md v3.0 : « cadenas » persisté posé par la réconciliation (indicatif uniquement). */
+  reconciled?: boolean;
   /** Origine : 'manual' (saisie) ou 'bank' (import relevé bancaire). Absent = 'manual'. */
   source?: TransactionSource;
   /** Sous-lignes d'un éclat ; absent si la transaction n'est pas éclatée. */

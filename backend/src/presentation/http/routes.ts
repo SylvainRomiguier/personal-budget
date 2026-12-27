@@ -38,6 +38,7 @@ import {
   patchNameSchema,
   patchTransactionSchema,
   parseBody,
+  reconcileSchema,
   splitLineSchema,
 } from '../validation/schemas.js';
 
@@ -108,6 +109,7 @@ function transactionJson(t: Transaction) {
     payee: t.payee,
     source: t.source,
     cleared: t.cleared,
+    reconciled: t.reconciled,
     created_at: t.createdAt,
     updated_at: t.updatedAt,
     // Sous-lignes d'éclat (« Split (multiple categories)… ») : absent si la
@@ -221,6 +223,18 @@ export function registerApiRoutes(app: FastifyInstance, useCases: UseCases): voi
     const { id } = request.params as { id: string };
     useCases.accounts.closeAccount(id);
     return reply.code(204).send();
+  });
+
+  // --- réconciliation d'un compte (SPEC.md v3.0) : { date, balance_mins } → { adjustment, difference_mins } ---
+
+  app.post('/api/accounts/:id/reconcile', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = parseBody(reconcileSchema, request.body);
+    const result = useCases.transactions.reconcileAccount(id, { date: body.date, balanceMins: body.balance_mins });
+    return {
+      adjustment: result.adjustment ? transactionJson(result.adjustment) : null,
+      difference_mins: result.differenceMins,
+    };
   });
 
   // --- groupes (UC-02) ---

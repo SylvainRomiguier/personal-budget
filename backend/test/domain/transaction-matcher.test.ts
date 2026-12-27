@@ -26,6 +26,7 @@ function tx(over: Partial<Transaction> = {}): Transaction {
     payee: null,
     source: 'manual',
     cleared: true,
+    reconciled: false,
     deletedAt: null,
     createdAt: '',
     updatedAt: '',

@@ -158,4 +158,74 @@ CREATE TABLE transaction_splits (
 CREATE INDEX idx_splits_transaction ON transaction_splits(transaction_id);
 `;
 
-export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE, MIGRATIONS_006_CATEGORY_BALANCES, MIGRATIONS_007_BANK_RECONCILIATION, MIGRATIONS_008_TRANSACTION_SPLITS];
+/**
+ * v9 : réconciliation d'un compte (SPEC.md v3.0).
+ *  - transactions.reconciled : drapeau « cadenas » persisté (indicatif uniquement, ne bloque rien) ;
+ *  - source CHECK étendu à 'reconciliation' (transaction d'ajustement créée par la réconciliation).
+ * SQLite ne permet pas de modifier une contrainte CHECK : la table transactions est donc
+ * reconstruite (même pattern que v5 pour imported_transactions). Les tables enfants qui
+ * référencent transactions (imported_transactions, transaction_splits) sont détachées puis
+ * recréées pour préserver leurs données : on crée d'abord les copies _v9 (référençant
+ * transactions_v9), on supprime les originaux, on renomme transactions_v9 → transactions (le
+ * RENAME remappe alors les FK des copies), puis on renomme les copies _v9 sous leurs noms
+ * définitifs.
+ */
+export const MIGRATIONS_009_ACCOUNT_RECONCILIATION = `
+CREATE TABLE transactions_v9 (
+  id                  TEXT PRIMARY KEY,
+  account_id          TEXT NOT NULL REFERENCES accounts(id),
+  category_id         TEXT REFERENCES categories(id),
+  transfer_account_id TEXT REFERENCES accounts(id),
+  date                TEXT NOT NULL,
+  amount_mins         INTEGER NOT NULL,
+  type                TEXT NOT NULL CHECK (type IN ('expense','income','transfer')),
+  note                TEXT,
+  payee               TEXT,
+  source              TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','bank','reconciliation')),
+  cleared             INTEGER NOT NULL DEFAULT 0,
+  reconciled          INTEGER NOT NULL DEFAULT 0,
+  deleted_at          TEXT,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL
+);
+
+INSERT INTO transactions_v9 (id, account_id, category_id, transfer_account_id, date, amount_mins, type, note, payee, source, cleared, deleted_at, created_at, updated_at)
+  SELECT id, account_id, category_id, transfer_account_id, date, amount_mins, type, note, payee, source, cleared, deleted_at, created_at, updated_at
+  FROM transactions;
+
+CREATE TABLE imported_transactions_v9 (
+  id             TEXT PRIMARY KEY,
+  batch_id       TEXT NOT NULL,
+  fingerprint    TEXT NOT NULL,
+  transaction_id TEXT REFERENCES transactions_v9(id)
+);
+INSERT INTO imported_transactions_v9 (id, batch_id, fingerprint, transaction_id)
+  SELECT id, batch_id, fingerprint, transaction_id FROM imported_transactions;
+DROP TABLE imported_transactions;
+
+CREATE TABLE transaction_splits_v9 (
+  id                  TEXT PRIMARY KEY,
+  transaction_id      TEXT NOT NULL REFERENCES transactions_v9(id) ON DELETE CASCADE,
+  position            INTEGER NOT NULL,
+  category_id         TEXT REFERENCES categories(id),
+  transfer_account_id TEXT REFERENCES accounts(id),
+  payee               TEXT,
+  amount_mins         INTEGER NOT NULL
+);
+INSERT INTO transaction_splits_v9 (id, transaction_id, position, category_id, transfer_account_id, payee, amount_mins)
+  SELECT id, transaction_id, position, category_id, transfer_account_id, payee, amount_mins FROM transaction_splits;
+DROP TABLE transaction_splits;
+
+DROP TABLE transactions;
+
+ALTER TABLE transactions_v9 RENAME TO transactions;
+ALTER TABLE imported_transactions_v9 RENAME TO imported_transactions;
+ALTER TABLE transaction_splits_v9 RENAME TO transaction_splits;
+
+CREATE INDEX idx_transactions_date ON transactions(date);
+CREATE INDEX idx_transactions_account ON transactions(account_id);
+CREATE INDEX idx_transactions_category ON transactions(category_id);
+CREATE INDEX idx_splits_transaction ON transaction_splits(transaction_id);
+`;
+
+export const MIGRATIONS: ReadonlyArray<string> = [MIGRATIONS_001_INITIAL, MIGRATIONS_002_PAYEE, MIGRATIONS_003_YNAB4_FLAGS, MIGRATIONS_004_IMPORTED_TRANSACTIONS, MIGRATIONS_005_IMPORTED_DEDUP_SCOPE, MIGRATIONS_006_CATEGORY_BALANCES, MIGRATIONS_007_BANK_RECONCILIATION, MIGRATIONS_008_TRANSACTION_SPLITS, MIGRATIONS_009_ACCOUNT_RECONCILIATION];

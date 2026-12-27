@@ -14,7 +14,7 @@ import { BusinessRuleError, InvalidInputError, NotFoundError } from '../../domai
 import { isMins, signedAmount, type Mins } from '../../domain/value-objects/mins.js';
 import { assertValidTransfer } from '../../domain/services/transfer-service.js';
 import type { AccountRepository, CategoryRepository, SplitRepository, TransactionFilter, TransactionRepository } from '../ports/out.js';
-import type { CreateTransactionInput, SplitLineInput, TransactionUseCases, UpdateTransactionInput } from '../ports/in.js';
+import type { CreateTransactionInput, ReconcileAccountInput, ReconcileResult, SplitLineInput, TransactionUseCases, UpdateTransactionInput } from '../ports/in.js';
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -61,6 +61,64 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
    * (banque, décision Q2) ; payee/note complétés si vides ; keep devient réglée (cleared=1).
    * Toute autre combinaison (comptes différents, deux manual, deux bank) → 422.
    */
+  /**
+   * Réconciliation d'un compte (SPEC.md v3.0) : compare le solde saisi au solde de
+   * référence (opening + Σ contributions des réglées, B1) ; si différent, crée la
+   * transaction d'ajustement (R5) puis pose le cadenas sur toutes les réglées (R4/R5).
+   * Les non réglées ne sont jamais touchées (R6) ; le cadenas ne bloque rien (R7).
+   */
+  reconcileAccount(accountId: string, input: ReconcileAccountInput): ReconcileResult {
+    assertValidDate(input.date);
+    if (!isMins(input.balanceMins)) {
+      throw new InvalidInputError('balance_mins doit être un entier signé');
+    }
+    const account = this.accounts.findById(accountId);
+    if (!account) throw new NotFoundError('Account', accountId);
+    const clearedRows = this.transactions
+      .list({ accountId, includeDeleted: false })
+      .filter((t) => t.cleared);
+    const reference = account.openingBalanceMins + clearedRows.reduce((s, t) => s + this.contributionTo(accountId, t), 0);
+    const difference = input.balanceMins - reference;
+    const now = new Date().toISOString();
+    let adjustment: Transaction | null = null;
+    this.runInTransaction(() => {
+      if (difference !== 0) {
+        // R5 : ajustement dépense (écart négatif) ou revenu (écart positif), signé selon FR-02.
+        adjustment = {
+          id: randomUUID(),
+          accountId,
+          categoryId: null,
+          transferAccountId: null,
+          date: input.date,
+          amountMins: difference,
+          type: difference > 0 ? 'income' : 'expense',
+          note: `Saisie automatique — réconciliation au ${input.date}`,
+          payee: 'Ajustement de rapprochement',
+          source: 'reconciliation',
+          cleared: true,
+          reconciled: true,
+          deletedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        this.transactions.insert(adjustment);
+      }
+      // R4/R5 : cadenas sur toutes les transactions réglées du compte (dont l'ajustement).
+      for (const t of clearedRows) this.transactions.update(t.id, { reconciled: true, updatedAt: now });
+    });
+    return { adjustment, differenceMins: difference };
+  }
+
+  /** Contribution d'une transaction au solde réglé du compte (B1 : transfert = débit/crédit). */
+  private contributionTo(accountId: string, t: Transaction): number {
+    if (t.type === 'transfer') {
+      if (t.accountId === accountId) return -t.amountMins;
+      if (t.transferAccountId === accountId) return t.amountMins;
+      return 0;
+    }
+    return t.accountId === accountId ? t.amountMins : 0;
+  }
+
   mergeTransactions(keepId: string, mergeId: string): Transaction {
     const keep = this.transactions.findById(keepId);
     const merge = this.transactions.findById(mergeId);
@@ -106,6 +164,8 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
       // Une transaction créée à la main est non réglée par défaut (règle utilisateur).
       // L'import d'un fichier de rapprochement passe explicitement cleared: true.
       cleared: input.cleared ?? false,
+      // SPEC.md v3.0 : le « cadenas » ne se pose que par la réconciliation.
+      reconciled: false,
       deletedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -316,6 +376,7 @@ export class TransactionUseCasesImpl implements TransactionUseCases {
           account !== null &&
           account.onBudget &&
           target.source !== 'bank' &&
+          target.source !== 'reconciliation' && // ajustement de réconciliation : warning UI, pas blocage (R7)
           !splitsPresent // un éclat porte ses enveloppes par sous-ligne (R3)
         ) {
           throw new BusinessRuleError(EXPENSE_WITHOUT_CATEGORY, 'Une dépense d\'un compte du budget exige une enveloppe (category_id)');
