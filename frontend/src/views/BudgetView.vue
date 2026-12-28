@@ -668,17 +668,17 @@ onMounted(() => {
   text-transform: capitalize;
 }
 .month-tab:hover { background: var(--chrome-4); }
-.month-tab.active { background: var(--blue); color: var(--on-band); font-weight: 700; }
+.month-tab.active { background: var(--sage); color: #fff; font-weight: 700; }
 /* flex: 0 1 auto : la carte suit la hauteur du tableau (pas de grand vide blanc),
    mais se contracte et fait défiler en interne quand le tableau dépasse le viewport. */
-.grid-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+.grid-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; background: color-mix(in srgb, var(--card) 92%, transparent); border: 1px solid var(--glass-border); border-radius: var(--glass-radius); }
 /* Feuille de calcul lisible : borders separados (sticky fiable), colonnes à largeur minimale. */
 .ynab-grid { width: auto; min-width: 100%; border-collapse: separate; border-spacing: 0; }
 .ynab-grid td.num,
 .ynab-grid th.num { white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 92px; }
 .ynab-grid th.sticky-col,
 .ynab-grid td.sticky-col {
-  position: sticky; left: 0; background: var(--card); z-index: 2;
+  position: sticky; left: 0; background: color-mix(in srgb, var(--card) 92%, transparent); z-index: 2;
   border-right: 1px solid var(--border); min-width: 200px;
   /* Cue de défilement horizontal : ombre portée du bord droit de la colonne figée. */
   box-shadow: 6px 0 8px -6px rgb(0 0 0 / 0.25);
@@ -686,7 +686,7 @@ onMounted(() => {
 .ynab-grid thead th { vertical-align: top; }
 /* Lignes de groupe : bandeau discret + libellé en gras pour hiérarchiser. */
 .ynab-grid tr.group-row td,
-.ynab-grid tr.group-row td.sticky-col { background: var(--bg); }
+.ynab-grid tr.group-row td.sticky-col { background: color-mix(in srgb, var(--card) 92%, transparent); }
 .ynab-grid tr.group-row .label-link { font-weight: 700; }
 /* Mois ciblé : teinte de colonne continue (y compris lignes de groupe), hover par-dessus. */
 .ynab-grid tbody tr td.focused-col { background: var(--col-focused-bg); }
@@ -715,7 +715,8 @@ onMounted(() => {
 .ynab-grid thead tr:first-child th .carry { color: var(--head-sub); }
 .ynab-grid thead tr:first-child th:not(.sticky-col) { border-left: 1px solid color-mix(in srgb, var(--head-fg) 22%, transparent); }
 /* Sous-en-tête (Budgetisé/Dépenses/Solde) : bandeau calme, jamais plus bruyant que les données. */
-.ynab-grid thead tr:nth-child(2) th { background: var(--bg); color: var(--muted); font-size: 0.72rem; letter-spacing: 0.03em; }
+/* SPEC-glass-views : sous-en-tête en verre renforcé (non collant). */
+.ynab-grid thead tr:nth-child(2) th { background: var(--glass-bg-strong); color: var(--muted); font-size: 0.72rem; letter-spacing: 0.03em; }
 .month-label { background: transparent; color: inherit; padding: 0; font-weight: 700; text-transform: none; }
 .carry { margin-left: 6px; }
 .rta { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
@@ -749,7 +750,7 @@ onMounted(() => {
 .hdr-line { display: flex; justify-content: space-between; gap: 10px; }
 .hdr-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hdr-line.carry-bottom { font-weight: 700; }
-.hdr-line.carry-bottom.negative { color: var(--red, #c0392b); }
+.hdr-line.carry-bottom.negative { color: var(--danger); }
 /* Avertissement « transactions à catégoriser » (même rendu qu'AppAlerts). */
-.alert.warn { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--chrome-2); color: var(--chrome-text); }
+.alert.warn { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--glass-bg-strong); border: 1px solid var(--glass-border); color: var(--warn-text); }
 </style>

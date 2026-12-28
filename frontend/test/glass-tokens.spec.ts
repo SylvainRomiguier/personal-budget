@@ -76,11 +76,13 @@ describe('glass-tokens : tokens du kit', () => {
 });
 
 describe('glass-tokens : scène dégradée et fallbacks', () => {
-  it('applique une scène dégradée fixe sur .app, sans image de fond', () => {
+  it('applique une scène fixe sur .app : lavis dégradé sur photo de verre dépoli', () => {
     expect(appVue).toContain('background-attachment: fixed');
     expect(appVue).toContain('linear-gradient(160deg');
     expect(appVue).toContain('radial-gradient(1200px 600px');
-    expect(appVue).not.toContain('url(');
+    expect(appVue).toContain("url('/background.jpg')");
+    expect(appVue).toContain('background-size: cover');
+    expect(existsSync(resolve(root, 'public/background.jpg'))).toBe(true);
   });
 
   it('rend les surfaces glass opaques sans backdrop-filter', () => {

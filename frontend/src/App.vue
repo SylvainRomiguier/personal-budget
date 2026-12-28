@@ -123,14 +123,19 @@ body {
 h1, h2 { font-family: var(--font-heading); }
 
 /* ---- SPEC C1 : shell sidebar + canvas ---- */
-/* SPEC-glass-tokens §4.5 : scène dégradée CSS-only (sauge → bleu pâle → ardoise),
-   sans image de fond ; pas de filter: blur sur le fond (coût GPU). */
+/* Scène glass : photo de verre dépoli (Pexels #19889196, Tim Moss Holder,
+   licence libre) sous un lavis dégradé clair — la texture de la photo donne
+   au backdrop-filter quelque chose à réfranger ; le lavis garde le contraste.
+   Fallback sans image : --paper sur body. */
 .app {
   height: 100vh; display: flex; flex-direction: row; align-items: stretch; overflow: hidden;
   background:
-    radial-gradient(1200px 600px at 15% -10%, rgb(167 199 231 / 70%), transparent 60%),
-    radial-gradient(1000px 700px at 90% 110%, rgb(94 139 126 / 55%), transparent 60%),
-    linear-gradient(160deg, #dce9e6 0%, #bfd3dd 45%, #7e9aa6 100%);
+    radial-gradient(1200px 600px at 15% -10%, rgb(167 199 231 / 45%), transparent 60%),
+    radial-gradient(1000px 700px at 90% 110%, rgb(94 139 126 / 35%), transparent 60%),
+    linear-gradient(160deg, rgb(220 233 230 / 45%) 0%, rgb(191 211 221 / 35%) 45%, rgb(126 154 166 / 30%) 100%),
+    url('/background.jpg');
+  background-size: cover;
+  background-position: center;
   background-attachment: fixed;
 }
 
