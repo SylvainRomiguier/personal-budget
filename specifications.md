@@ -365,3 +365,31 @@ mutation recharge transactions + données du mois (soldes sidebar et Budget touj
 | 2026-12-25 | Avertissement « à classer » unifié : le signal (badge ⚠ + accent de ligne) ne dépend plus de la source (`bank` = `manual`) — toute dépense d'un compte du budget sans enveloppe est signalée ; les sous-lignes d'éclat sans enveloppe (compte du budget) portent le même badge + un message global en pied de ligne (`IconAction name="warn"`) |
 | 2026-12-24 | SPEC.md v1.1 — 4 capacités : bénéficiaire fuzzy en saisie libre (suggestions dédupliquées normalisées, tri `fr`) ; densité partagée registre/budget (`pb.density`, migration silencieuse depuis `pb.register.density`) ; libellés enveloppe/groupe tronqués en ellipse avec `:title` complet ; « À budgéter » (ex-Ready to Assign) sur base YNAB4 `income_this(M)+income_next(M−1)`, revenus non catégorisés exclus (`envelopeIncomeMins` exposé au use case ; `totals.income_mins` inchangé) |
 | 2026-12-30 | SPEC-transfer-envelope v1.0 — enveloppe optionnelle sur les transferts, toute direction (décisions Sylvain) : le registre édite et affiche l'enveloppe d'un transfert existant (`TransactionRow.vue` : combobox enveloppe + destination, patch ne fige plus `category_id` à null, affichage « → compte · enveloppe » dans les deux registres) ; backend/moteur inchangés (support déjà validé : transferts catégorisés comptés en Outflows depuis l'export YNAB4) ; régressions API (POST/PATCH conservent l'enveloppe, inconnue 422, retrait par null) + cas budget exact (on-budget → hors-budget = +montant) ; UC-06 corrigé |
+## 10. Design — glass « Mindora » (frontend uniquement)
+
+Restyle visuel sans aucun changement de comportement, de route, de store ou de contrat API
+(specs éphémères `SPEC-glass-*.md`, modules `glass-tokens` → `glass-components` → `glass-views`).
+
+- **Thème clair uniquement** : le store de thème sombre (`stores/theme.ts`) et le toggle
+  du sidebar ont été supprimés ; aucune clé `data-theme` ne subsiste dans le frontend.
+- **Scène** : dégradé CSS-only appliqué à `.app` (`background-attachment: fixed`, fallback
+  `--paper` sur `body`) — aucun asset image. Polices Inter (titres) + DM Sans (corps)
+  via Google Fonts CDN, fallback système.
+- **Palette** (kit Mindora) : `--sage` `#5E8B7E`, `--sage-deep` `#4A7265` (primaire —
+  contraste blanc 5,40:1 ; `--sage` seul = 3,84:1), `--sky` `#A7C7E7`, `--slate`
+  `#2F3E46`, `--slate-soft` `#5C6E78`, `--paper` `#F1F5F4`, `--rose` `#E8AEB7`
+  (décoratif uniquement, jamais danger/erreur). `--danger` reste `#B3261E`.
+- **Tokens glass** (`App.vue` `:root`) : `--glass-bg` 55 %, `--glass-bg-strong` 78 %,
+  `--glass-bg-deep` (rail), `--glass-border`, `--glass-blur` 14 px, `--glass-radius`
+  16 px / `--glass-radius-lg` 20 px, ombres `--glass-shadow` / `--glass-shadow-sm`.
+  Fallback `@supports not (backdrop-filter: …)` opaque ; `prefers-reduced-motion`
+  désactive transitions/animations du verre.
+- **Adaptation lisibilité** : cartes, modales, rail, onglets et barres d'outils en verre ;
+  les grilles denses (`RegisterView`, `BudgetView`) restent quasi opaques
+  (`color-mix(in srgb, var(--card) 92%, transparent)`, **aucun `backdrop-filter` sur les
+  lignes/cellules**), en-têtes collants en `--glass-bg-strong` (Register) ou chrome
+  `--chrome` (mois du Budget) ; le panneau `--ynab-panel` des Rapports est conservé.
+  Le `<style>` non scopé de `RegisterView.vue` est conservé.
+- **Noms de tokens sémantiques inchangés** (`--bg`, `--card`, `--text`, `--muted`,
+  `--accent`, `--danger`, `*-tint`, `--ynab-*`…) : seuls leurs valeurs ont été remappées.
+  Les couleurs de séries du graphique de valeur nette (`--ynab-*`) sont inchangées.
