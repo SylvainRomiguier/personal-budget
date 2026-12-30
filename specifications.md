@@ -222,7 +222,7 @@ planifié U6 (voir §7).
 | UC-03 | Créer/renommer/supprimer une enveloppe | Dans un groupe ; suppression soft | ✅ |
 | UC-04 | Enregistrer une dépense | Débite le compte, consomme l'allocation du mois ; enveloppe requise si compte on-budget | ✅ |
 | UC-05 | Enregistrer un revenu | Crédite le compte ; augmente le Ready to Assign du mois | ✅ |
-| UC-06 | Enregistrer un transfert | Deux comptes différents, pas d'enveloppe ; une seule ligne | ✅ |
+| UC-06 | Enregistrer un transfert | Deux comptes différents ; enveloppe **optionnelle** toute direction (décision 2026-12-30, SPEC-transfer-envelope TE-1→TE-6) ; une seule ligne | ✅ |
 | UC-07 | Allouer le budget du mois | Répartir le RTA entre enveloppes (PUT global du mois) | ✅ |
 | UC-08 | Déplacer de l'argent entre enveloppes | Ajuste les allocations (édition inline du Budget) | ✅ |
 | UC-09 | Voir le budget du mois | Alloué / dépensé / restant par enveloppe ; RTA | ✅ |
@@ -364,6 +364,7 @@ mutation recharge transactions + données du mois (soldes sidebar et Budget touj
 | 2026-12-26 | v9 données — réconciliation d'un compte façon YNAB (SPEC.md v3.0) : modale registre (date + solde cible + « utilisez ce montant »), transaction d'ajustement (`source='reconciliation'`, dépense/revenu selon le signe de l'écart, FR-02) créée uniquement si le solde saisi diffère du solde réglé (opening + Σ réglées, B1) ; cadenas `reconciled` persisté, indicatif (ne bloque rien) ; les non réglées restent telles quelles ; enveloppe du revenu optionnelle (FR-11 inchangée), celle de la dépense d'ajustement exigée par FR-10 mais création non bloquée (badge « à classer » + alerte UI) ; migration v9 par reconstruction de la table `transactions` |
 | 2026-12-25 | Avertissement « à classer » unifié : le signal (badge ⚠ + accent de ligne) ne dépend plus de la source (`bank` = `manual`) — toute dépense d'un compte du budget sans enveloppe est signalée ; les sous-lignes d'éclat sans enveloppe (compte du budget) portent le même badge + un message global en pied de ligne (`IconAction name="warn"`) |
 | 2026-12-24 | SPEC.md v1.1 — 4 capacités : bénéficiaire fuzzy en saisie libre (suggestions dédupliquées normalisées, tri `fr`) ; densité partagée registre/budget (`pb.density`, migration silencieuse depuis `pb.register.density`) ; libellés enveloppe/groupe tronqués en ellipse avec `:title` complet ; « À budgéter » (ex-Ready to Assign) sur base YNAB4 `income_this(M)+income_next(M−1)`, revenus non catégorisés exclus (`envelopeIncomeMins` exposé au use case ; `totals.income_mins` inchangé) |
+| 2026-12-30 | SPEC-transfer-envelope v1.0 — enveloppe optionnelle sur les transferts, toute direction (décisions Sylvain) : le registre édite et affiche l'enveloppe d'un transfert existant (`TransactionRow.vue` : combobox enveloppe + destination, patch ne fige plus `category_id` à null, affichage « → compte · enveloppe » dans les deux registres) ; backend/moteur inchangés (support déjà validé : transferts catégorisés comptés en Outflows depuis l'export YNAB4) ; régressions API (POST/PATCH conservent l'enveloppe, inconnue 422, retrait par null) + cas budget exact (on-budget → hors-budget = +montant) ; UC-06 corrigé |
 ## 10. Design — glass « Mindora » (frontend uniquement)
 
 Restyle visuel sans aucun changement de comportement, de route, de store ou de contrat API

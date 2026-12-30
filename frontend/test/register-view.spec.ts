@@ -513,3 +513,122 @@ describe('RegisterView — transferts visibles des deux comptes (B1)', () => {
     expect(wrapper.find('.footer-figures').text()).toContain('45,00 €');
   });
 });
+describe('RegisterView — enveloppe sur les transferts (SPEC-transfer-envelope)', () => {
+  const transferWithCategory = (over: Partial<Transaction> = {}): Transaction => ({
+    id: 't2', account_id: 'acc1', category_id: 'cat1', transfer_account_id: 'acc2',
+    date: `${thisMonth}-01`, amount_mins: 5000, type: 'transfer', note: null, payee: null,
+    cleared: true, created_at: '', updated_at: '',
+    ...over,
+  });
+
+  /** Ouvre l'éditeur de la cellule Enveloppe d'une ligne et retourne la ligne. */
+  async function openCategoryEditor(wrapper: ReturnType<typeof mount>, rowIndex = 0) {
+    const row = wrapper.findAll('table.register tbody tr')[rowIndex]!;
+    await row.findAll('td.editable')[2].trigger('click');
+    await flushPromises();
+    return row;
+  }
+
+  it('affichage : « → compte · enveloppe » registre source, « ← compte · enveloppe » destination (TE-3)', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [transferWithCategory()] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    expect(wrapper.find('table.register tbody tr').text()).toContain('→ Épargne · Courses');
+
+    routeParams.id = 'acc2'; // même ligne, vue du compte destination
+    const wrapper2 = mount(RegisterView);
+    await flushPromises();
+    expect(wrapper2.find('table.register tbody tr').text()).toContain('← Courant · Courses');
+  });
+
+  it('affichage : transfert sans enveloppe inchangé (pas de séparateur)', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [transferWithCategory({ category_id: null })] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const text = wrapper.find('table.register tbody tr').text();
+    expect(text).toContain('→ Épargne');
+    expect(text).not.toContain('·');
+  });
+
+  it('édition : enveloppe ET destination proposées, enveloppe préremplie (TE-1)', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [transferWithCategory()] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = await openCategoryEditor(wrapper);
+    expect((row.find('select[aria-label="Type"]').element as HTMLSelectElement).value).toBe('transfer');
+    const env = row.find('input[aria-label="Enveloppe"]');
+    expect(env.exists()).toBe(true);
+    expect((env.element as HTMLInputElement).value).toBe('Courses'); // préremplie depuis category_id
+    const dest = row.find('input[aria-label="Compte destination"]');
+    expect(dest.exists()).toBe(true);
+    expect((dest.element as HTMLInputElement).value).toBe('Épargne');
+  });
+
+  it('édition : changer la destination préserve l\'enveloppe (TE-2)', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [transferWithCategory()] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = await openCategoryEditor(wrapper);
+    await pickCombobox(row.find('input[aria-label="Compte destination"]'), 'é');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t2', {
+      type: 'transfer',
+      category_id: 'cat1', // JAMAIS null figé (régression TE-2)
+      transfer_account_id: 'acc2',
+    });
+  });
+
+  it('édition : assigner une enveloppe préserve la destination (TE-2)', async () => {
+    vi.mocked(api.listCategories).mockResolvedValue({
+      categories: [...categories, { id: 'cat2', group_id: 'grp1', name: 'But: Epargne', position: 1, deleted_at: null }],
+    });
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [transferWithCategory({ category_id: null })] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = await openCategoryEditor(wrapper);
+    await pickCombobox(row.find('input[aria-label="Enveloppe"]'), 'epargne');
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t2', {
+      type: 'transfer',
+      category_id: 'cat2',
+      transfer_account_id: 'acc2', // destination conservée
+    });
+  });
+
+  it('édition : retirer l\'enveloppe (« — enveloppe — */) repasse category_id à null (TE-2/TE-4)', async () => {
+    vi.mocked(api.listTransactions).mockResolvedValue({ transactions: [transferWithCategory()] });
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    const row = await openCategoryEditor(wrapper);
+    await pickEmptyEntry(row.find('input[aria-label="Enveloppe"]'));
+    await flushPromises();
+    expect(api.patchTransaction).toHaveBeenCalledWith('t2', {
+      type: 'transfer',
+      category_id: null,
+      transfer_account_id: 'acc2',
+    });
+  });
+
+  it('brouillon : création d\'un transfert avec enveloppe (non-régression TE-4)', async () => {
+    const wrapper = mount(RegisterView);
+    await flushPromises();
+    await wrapper.find('.add-transaction').trigger('click');
+    await flushPromises();
+    const draftRow = wrapper.find('tr.draft-row');
+    await draftRow.find('select[aria-label="Type"]').setValue('transfer');
+    await flushPromises();
+    await draftRow.find('input[aria-label="Montant (€)"]').setValue('80,00');
+    await pickCombobox(draftRow.find('input[aria-label="Enveloppe"]'), 'cour');
+    await pickCombobox(draftRow.find('input[aria-label="Compte destination"]'), 'é');
+    await draftRow.find('button').trigger('click'); // Enregistrer
+    await flushPromises();
+    expect(api.createTransaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.createTransaction).mock.calls[0]![0]).toMatchObject({
+      type: 'transfer',
+      account_id: 'acc1',
+      category_id: 'cat1',
+      transfer_account_id: 'acc2',
+      amount_mins: 8000,
+    });
+  });
+});

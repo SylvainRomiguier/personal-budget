@@ -163,10 +163,15 @@ async function commitCategory(): Promise<void> {
   // Dépense et revenu partagent la même forme : category_id (optionnel pour le revenu,
   // FR-11 ; exigé pour la dépense d'un compte du budget, vérifié ci-dessus) ; le transfert
   // porte un compte destination.
-  const patch: Record<string, unknown> =
-    type === 'transfer'
-      ? { type, category_id: null, transfer_account_id: editTransfer.value }
-      : { type, category_id: editCategory.value || null, transfer_account_id: null };
+  // Tous les types portent category_id (optionnel pour le revenu FR-11 et le transfert —
+  // SPEC-transfer-envelope TE-2 : le patch ne fige jamais l'enveloppe à null ; changer la
+  // destination préserve l'enveloppe et vice versa) ; exigé pour la dépense d'un compte du
+  // budget (vérifié ci-dessus) ; le transfert ajoute sa destination.
+  const patch: Record<string, unknown> = {
+    type,
+    category_id: editCategory.value || null,
+    transfer_account_id: type === 'transfer' ? editTransfer.value : null,
+  };
   try {
     await store.updateTransaction(id, patch);
   } catch (e) {
@@ -207,6 +212,18 @@ function categoryName(): string {
 function accountName(id: string | null): string {
   if (!id) return '';
   return store.allAccounts.find((a) => a.id === id)?.name ?? '(compte inconnu)';
+}
+
+/**
+ * Libellé d'une ligne transfert (SPEC-transfer-envelope TE-3) : compte correspondant
+ * + enveloppe assignée si présente (« → Livret A · But: Epargne »), dans les deux
+ * registres (la même ligne est vue de la source comme de la destination).
+ */
+function transferLabel(): string {
+  const arrow = props.t.account_id === props.accountId ? '→' : '←';
+  const cat = categoryName();
+  const base = `${arrow} ${accountName(counterpartyId())}`;
+  return cat ? `${base} · ${cat}` : base;
 }
 
 /**
@@ -303,10 +320,11 @@ async function commitSplit(): Promise<void> {
           <option value="income">Revenu</option>
           <option value="transfer">Transfert</option>
         </select>
-        <!-- Dépense ET revenu portent une enveloppe (FR-11) ; le transfert, une destination.
-             SPEC F3 : combobox fuzzy live ; la sélection émet change → commitCategory immédiat. -->
+        <!-- Tous les types portent une enveloppe (optionnelle pour le revenu FR-11 et le
+             transfert — SPEC-transfer-envelope TE-1/TE-4) ; le transfert ajoute une destination.
+             SPEC F3 : combobox fuzzy live ; la sélection émet change → commitCategory immédiat
+             (patch atomique enveloppe + destination, TE-2). -->
         <FuzzyCombobox
-          v-if="editType !== 'transfer'"
           label="Enveloppe"
           empty-label="— enveloppe —"
           :options="envelopeOptions"
@@ -315,7 +333,7 @@ async function commitSplit(): Promise<void> {
           @change="commitCategory"
         />
         <FuzzyCombobox
-          v-else
+          v-if="editType === 'transfer'"
           label="Compte destination"
           empty-label="— destination —"
           :options="accountOptions"
@@ -325,13 +343,17 @@ async function commitSplit(): Promise<void> {
         />
       </template>
       <template v-else>
-        <span :class="{ 'transfer-cell': t.type === 'transfer' }" class="cell-body">
+        <span
+          :class="{ 'transfer-cell': t.type === 'transfer' }"
+          class="cell-body"
+          :title="t.type === 'transfer' && !hasSplits ? transferLabel() : undefined"
+        >
           <template v-if="hasSplits">
             Split (multiple categories)… ({{ t.splits?.length }})
             <button type="button" class="linklike" :aria-label="expanded ? 'Replier les sous-lignes' : 'Déplier les sous-lignes'" @click.stop="expanded = !expanded">{{ expanded ? '▾' : '▸' }}</button>
           </template>
           <template v-else-if="t.type === 'transfer'">
-            {{ t.account_id === accountId ? '→' : '←' }} {{ accountName(counterpartyId()) }}
+            {{ transferLabel() }}
           </template>
           <template v-else-if="t.type === 'income'">{{ categoryName() || '—' }}</template>
           <template v-else>
