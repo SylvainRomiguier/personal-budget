@@ -107,6 +107,16 @@ describe('BudgetService — revenus, dépenses, RTA (FR-17/18)', () => {
     expect(spentByCategoryMins(transactions, period).get('cat1')).toBe(19600 - 7300 + 50000 + 4200);
   });
 
+  it('spentByCategoryMins : transfert on-budget → hors-budget catégorisé = +montant (exemple « But: Epargne », SPEC-transfer-envelope TE-5)', () => {
+    // LCL - compte courant (acc1, du budget) → Livret A (accOff, hors-budget) avec enveloppe :
+    // la sortie source compte, la destination hors-budget jamais → +|montant| en Outflows.
+    const transactions = [
+      tx({ type: 'transfer', amountMins: 50000, categoryId: 'epargne', accountId: 'acc1', transferAccountId: 'accOff', date: '2026-03-15' }),
+    ];
+    const classification = { onBudgetAccountIds: new Set(['acc1']), closedAccountIds: new Set<string>() };
+    expect(spentByCategoryMins(transactions, period, classification).get('epargne')).toBe(50000);
+  });
+
   it('carryoverBalanceMins : la chaîne Solde démarre au premier mois d\'allocation (plancher global YNAB4)', () => {
     const transactions = [
       tx({ type: 'expense', amountMins: -50000, categoryId: 'cat1', date: '2014-02-10' }), // antérieur au plancher

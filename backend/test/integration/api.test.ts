@@ -135,6 +135,32 @@ describe('Transactions — UC-04/05/06/11/12', () => {
     expect((await json(transfer)).transaction).toMatchObject({ amount_mins: 5000, category_id: null });
   });
 
+  it('transfert catégorisé : enveloppe optionnelle conservée POST/PATCH, inconnue 422, retrait par null (SPEC-transfer-envelope)', async () => {
+    const { accountId, categoryId } = await seedStructure();
+    const other = await app.inject({ method: 'POST', url: '/api/accounts', payload: { name: 'Livret A' } });
+    const otherId = (await json(other)).account.id;
+
+    // TE-4 : enveloppe optionnelle — fournie, elle est conservée à la création.
+    const created = await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, transfer_account_id: otherId, date: '2026-03-01', amount_mins: 50000, type: 'transfer', category_id: categoryId } });
+    expect(created.statusCode).toBe(201);
+    const id = (await json(created)).transaction.id;
+    expect((await json(created)).transaction).toMatchObject({ type: 'transfer', category_id: categoryId });
+
+    // TE-2 : le PATCH d'un transfert ne fige pas l'enveloppe à null (régression registre).
+    const patched = await app.inject({ method: 'PATCH', url: `/api/transactions/${id}`, payload: { transfer_account_id: otherId, category_id: categoryId } });
+    expect(patched.statusCode).toBe(200);
+    expect((await json(patched)).transaction).toMatchObject({ category_id: categoryId, transfer_account_id: otherId });
+
+    const unknown = await app.inject({ method: 'PATCH', url: `/api/transactions/${id}`, payload: { category_id: 'ignorée' } });
+    expect(unknown.statusCode).toBe(422);
+    expect((await json(unknown)).error.code).toBe('unknown_category');
+
+    // Retrait de l'enveloppe : category_id null accepté (TE-2).
+    const cleared = await app.inject({ method: 'PATCH', url: `/api/transactions/${id}`, payload: { category_id: null } });
+    expect(cleared.statusCode).toBe(200);
+    expect((await json(cleared)).transaction.category_id).toBeNull();
+  });
+
   it('400 sur date/montant invalides', async () => {
     const { accountId, categoryId } = await seedStructure();
     const badDate = await app.inject({ method: 'POST', url: '/api/transactions', payload: { account_id: accountId, category_id: categoryId, date: '2026-02-30', amount_mins: 100, type: 'expense' } });
