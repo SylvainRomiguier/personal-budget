@@ -555,7 +555,8 @@ onMounted(() => {
 .register-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; margin-bottom: 0; }
 .register-toolbar {
   display: flex; gap: 10px; align-items: center; padding: 10px 12px;
-  border-bottom: 1px solid var(--border); background: var(--card);
+  border-bottom: 1px solid var(--glass-border);
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
 }
 .register-toolbar .search-input { flex: 1; min-width: 180px; }
 .toolbar-spacer { flex: 1; }
@@ -563,8 +564,9 @@ onMounted(() => {
 .menu-scrim { position: fixed; inset: 0; z-index: 10; }
 .cols-pop {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 180px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
-  display: flex; flex-direction: column; gap: 6px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+  background: var(--glass-bg-strong); backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border); border-radius: var(--glass-radius); padding: 10px;
+  display: flex; flex-direction: column; gap: 6px; box-shadow: var(--glass-shadow-sm);
 }
 .cols-pop .check { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); }
 .register-scroll { flex: 1; min-height: 0; overflow: auto; }
@@ -572,11 +574,14 @@ onMounted(() => {
 
 /* SPEC C2 : grille pleine largeur, en-tête sticky, colonnes R/Date figées. */
 table.register { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+/* SPEC-glass-views : grille quasi opaque (92 %) — aucun backdrop-filter sur les
+   lignes/cellules (lisibilité + perf) ; en-tête collant en --glass-bg-strong. */
 table.register th, table.register td { border-bottom: 1px solid var(--border); }
-table.register thead th { position: sticky; top: 0; z-index: 3; background: var(--card); }
-table.register th.cleared-col, table.register td.cleared-col { position: sticky; left: 0; z-index: 2; background: var(--card); width: 50px; text-align: center; white-space: nowrap; }
-table.register th.date-col, table.register td.date-col { position: sticky; left: 50px; z-index: 2; background: var(--card); width: 108px; }
-table.register thead th.cleared-col, table.register thead th.date-col { z-index: 4; }
+table.register td { background: color-mix(in srgb, var(--card) 92%, transparent); }
+table.register thead th { position: sticky; top: 0; z-index: 3; background: var(--glass-bg-strong); border-bottom: 1px solid var(--glass-border); }
+table.register th.cleared-col, table.register td.cleared-col { position: sticky; left: 0; z-index: 2; background: color-mix(in srgb, var(--card) 92%, transparent); width: 50px; text-align: center; white-space: nowrap; }
+table.register th.date-col, table.register td.date-col { position: sticky; left: 50px; z-index: 2; background: color-mix(in srgb, var(--card) 92%, transparent); width: 108px; }
+table.register thead th.cleared-col, table.register thead th.date-col { z-index: 4; background: var(--glass-bg-strong); }
 table.register tr.draft-row td { background: var(--draft-bg); }
 table.register td.nowrap { white-space: nowrap; }
 table.register td.editable { cursor: pointer; }
@@ -599,7 +604,8 @@ table.register.dense th, table.register.dense td { padding: 3px 8px; font-size: 
 .add-transaction { border-radius: 999px; padding: 6px 14px; font-size: 0.85rem; }
 .reconcile-footer {
   display: flex; align-items: center; justify-content: flex-end; gap: 16px; flex-wrap: wrap;
-  background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px;
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border); border-radius: var(--glass-radius); padding: 10px 16px;
 }
 .footer-figures { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .footer-figures .lbl { color: var(--muted); font-size: 0.8rem; }
@@ -608,10 +614,10 @@ table.register.dense th, table.register.dense td { padding: 3px 8px; font-size: 
 /* --- Import relevé bancaire LCL + fusion manuelle (SPEC §8) --- */
 .import-control { display: flex; align-items: center; }
 table.register th.merge-col, table.register td.merge-col { width: 30px; text-align: center; }
-table.register tr.needs-category td.cleared-col { box-shadow: inset 3px 0 0 var(--warn-accent, #b45309); }
+table.register tr.needs-category td.cleared-col { box-shadow: inset 3px 0 0 var(--warn-text); }
 .badge-warn {
   display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px;
-  background: var(--warn-bg, #fde8d0); color: var(--warn-text, #8a4b08);
+  background: var(--warn-bg); color: var(--warn-text);
   font-size: 0.72rem; font-weight: 600; white-space: nowrap; vertical-align: middle;
 }
 .merge-btn { border-radius: 999px; padding: 6px 14px; font-size: 0.85rem; }
@@ -622,7 +628,7 @@ table.register tr.needs-category td.cleared-col { box-shadow: inset 3px 0 0 var(
   background: none; border: none; padding: 0; font: inherit; color: inherit;
   text-decoration: underline; cursor: pointer;
 }
-.reconciled-lock { display: inline-flex; vertical-align: middle; color: var(--ok-accent, #15803d); margin-left: 4px; }
+.reconciled-lock { display: inline-flex; vertical-align: middle; color: var(--green-band); margin-left: 4px; }
 .import-report p { margin: 0 0 8px; }
 .warn-text { color: var(--warn-text, #b45309); font-weight: 600; }
 </style>

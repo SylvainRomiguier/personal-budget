@@ -307,8 +307,9 @@ onBeforeUnmount(() => {
 .fuzzy-input { width: 100%; min-width: 0; box-sizing: border-box; }
 .fuzzy-dropdown {
   position: fixed; z-index: 1000; margin: 0; padding: 4px; list-style: none;
-  background: var(--card); color: var(--text); border: 1px solid var(--border);
-  border-radius: 8px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+  background: var(--glass-bg-strong); backdrop-filter: blur(var(--glass-blur));
+  color: var(--text); border: 1px solid var(--glass-border);
+  border-radius: var(--glass-radius); box-shadow: var(--glass-shadow-sm);
   max-height: 280px; overflow-y: auto;
 }
 .fuzzy-dropdown li[role='option'] { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 0.95rem; }

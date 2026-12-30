@@ -5,7 +5,6 @@
  */
 import { computed, ref } from 'vue';
 import { useBudgetStore } from '../stores/budget.js';
-import { useThemeStore } from '../stores/theme.js';
 import AppModal from './AppModal.vue';
 import IconAction from './IconAction.vue';
 import { accountBalanceMins } from '../utils/balance.js';
@@ -13,7 +12,6 @@ import { formatMins } from '../utils/money.js';
 import type { Account } from '../api/types.js';
 
 const store = useBudgetStore();
-const theme = useThemeStore();
 
 interface Section {
   key: string;
@@ -92,19 +90,6 @@ async function submitAdd(): Promise<void> {
 
     <button class="add-account" @click="showAdd = true">+ Ajouter un compte</button>
 
-    <div class="sidebar-footer">
-      <button
-        type="button"
-        class="theme-toggle"
-        :aria-pressed="theme.theme === 'dark'"
-        :title="theme.theme === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre'"
-        @click="theme.toggle()"
-      >
-        <IconAction :name="theme.theme === 'dark' ? 'sun' : 'moon'" :size="16" />
-        <span>{{ theme.theme === 'dark' ? 'Thème clair' : 'Thème sombre' }}</span>
-      </button>
-    </div>
-
     <AppModal v-if="showAdd" title="Ajouter un compte" @close="showAdd = false">
       <label>Nom du compte</label>
       <input v-model="newName" @keyup.enter="submitAdd" placeholder="Nom" />
@@ -120,7 +105,10 @@ async function submitAdd(): Promise<void> {
 .sidebar {
   width: 260px;
   flex: none;
-  background: var(--sidebar-bg);
+  /* SPEC-glass-components : rail translucide profond + blur, bordure claire interne. */
+  background: var(--glass-bg-deep);
+  backdrop-filter: blur(var(--glass-blur));
+  border-right: 1px solid var(--glass-border-deep);
   color: var(--on-band);
   display: flex;
   flex-direction: column;
@@ -134,7 +122,7 @@ async function submitAdd(): Promise<void> {
   color: var(--rail-text); text-decoration: none; padding: 6px 10px; border-radius: 6px; font-size: 0.9rem;
 }
 .sidebar-nav a:hover { background: rgb(255 255 255 / 12%); }
-.sidebar-nav a.router-link-active { background: rgb(255 255 255 / 22%); color: #fff; }
+.sidebar-nav a.router-link-active { background: var(--sage); color: #fff; }
 .sidebar-total {
   display: flex; justify-content: space-between; align-items: baseline;
   padding: 10px 16px 6px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em;
@@ -156,7 +144,7 @@ async function submitAdd(): Promise<void> {
   color: var(--rail-text); text-decoration: none; padding: 5px 10px 5px 22px; border-radius: 6px; font-size: 0.88rem;
 }
 .account-link:hover { background: rgb(255 255 255 / 12%); }
-.account-link.router-link-active { background: rgb(255 255 255 / 22%); color: #fff; }
+.account-link.router-link-active { background: var(--sage); color: #fff; }
 .account-link .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-link .val { font-variant-numeric: tabular-nums; flex: none; }
 .account-link .val.negative { color: var(--rail-negative); }
@@ -166,11 +154,5 @@ async function submitAdd(): Promise<void> {
   border-radius: 999px; padding: 6px 14px; font-size: 0.85rem;
 }
 .add-account:hover { background: rgb(255 255 255 / 30%); }
-/* SPEC C6 : bascule de thème en pied de rail. */
-.sidebar-footer { margin-top: auto; padding: 10px 16px 4px; border-top: 1px solid rgb(255 255 255 / 25%); }
-.theme-toggle {
-  display: inline-flex; align-items: center; gap: 8px; background: transparent; color: var(--rail-text);
-  border: 0; padding: 6px 8px; border-radius: 6px; font-size: 0.85rem; cursor: pointer;
-}
-.theme-toggle:hover { background: rgb(255 255 255 / 12%); color: var(--on-band); }
+
 </style>

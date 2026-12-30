@@ -301,6 +301,13 @@ async function confirmRenameGroup(id: string): Promise<void> {
 </template>
 
 <style scoped>
+/* SPEC-glass-views : carte glass (override scopé — la teinte card--teal globale
+   écraserait le fond verre de .card par ordre d'apparition). */
+.card {
+  background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border); border-radius: var(--glass-radius-lg);
+  box-shadow: var(--glass-shadow-sm);
+}
 .bank-id-edit { cursor: pointer; }
 .bank-id-edit:hover { text-decoration: underline dotted; }
 </style>

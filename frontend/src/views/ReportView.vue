@@ -357,27 +357,23 @@ function trend(i: number): 'up' | 'down' | 'flat' {
 /* Vue pleine largeur comme le budget (main.canvas) : elle remplit le canvas avec un padding d'air. */
 .report-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px 24px; overflow-y: auto; }
 
-/* ---- Barre d'onglets façon YNAB4 ---- */
-.rn-tabs { display: flex; gap: 2px; background: var(--border); padding: 6px 6px 0; border: 1px solid var(--border); border-bottom: none; }
+/* ---- Barre d'onglets (SPEC-glass-views : pilules glass, actif sauge) ---- */
+.rn-tabs { display: flex; gap: 6px; background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur)); padding: 6px; border: 1px solid var(--glass-border); border-radius: var(--glass-radius); box-shadow: var(--glass-shadow-sm); }
 .rn-tabs button {
-  background: #e9e9e9;
-  border: 1px solid #c9c9c9;
-  border-bottom: none;
-  padding: 6px 14px;
-  font-size: 13px;
-  cursor: pointer;
-  color: var(--text);
+  background: var(--glass-bg-strong); border: 1px solid var(--glass-border);
+  padding: 6px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; color: var(--text);
 }
-.rn-tabs button.rn-tab--active { background: var(--card); border-bottom: 1px solid var(--card); margin-bottom: -1px; font-weight: 600; }
+.rn-tabs button:hover { background: var(--cell-hover); }
+.rn-tabs button.rn-tab--active { background: var(--sage); border-color: var(--sage); color: #fff; font-weight: 600; }
 
 /* ---- Zone « Valeur nette » ---- */
-.rn { border: 1px solid var(--border); background: var(--card); }
+.rn { border: 1px solid var(--glass-border); background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur)); border-radius: var(--glass-radius-lg); box-shadow: var(--glass-shadow-sm); }
 .rn-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--border); }
 .rn-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
 .rn-head-actions button { margin-left: 6px; }
 .rn-head-actions button:disabled { opacity: 0.5; cursor: default; }
 
-.rn-filters { background: var(--bg); border-bottom: 1px solid var(--border); padding: 10px 16px; display: grid; gap: 4px; }
+.rn-filters { background: var(--glass-bg-strong); border-bottom: 1px solid var(--glass-border); padding: 10px 16px; display: grid; gap: 4px; }
 .rn-filter-row { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .rn-filter-label { min-width: 110px; font-weight: 600; color: var(--text); }
 .rn-filter-muted { color: var(--muted); }
